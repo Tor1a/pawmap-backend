@@ -7,9 +7,9 @@ paths:
     get:
       summary: 반려동물 동반 가능 장소 목록
       parameters:
-        - { name: lat, in: query, required: true, schema: { type: number } }
-        - { name: lng, in: query, required: true, schema: { type: number } }
-        - { name: radius, in: query, description: 미터 단위, schema: { type: integer, default: 3000 } }
+        - { name: lat, in: query, required: true, schema: { type: number, minimum: -90, maximum: 90 } }
+        - { name: lng, in: query, required: true, schema: { type: number, minimum: -180, maximum: 180 } }
+        - { name: radius, in: query, description: 미터 단위, schema: { type: integer, minimum: 1, maximum: 2147483647, default: 3000 } }
         - { name: petType, in: query, schema: { $ref: '#/components/schemas/PetType' } }
       responses:
         '200':
@@ -17,6 +17,7 @@ paths:
           content:
             application/json:
               schema: { type: array, items: { $ref: '#/components/schemas/Place' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
   /api/places/{id}:
     get:
       summary: 장소 상세
@@ -28,8 +29,20 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Place' }
-        '404': { description: Not Found }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
 components:
+  responses:
+    BadRequest:
+      description: 잘못된 요청 (필수 파라미터 누락, 범위·형식 위반, 정의되지 않은 enum 값)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetail' }
+    NotFound:
+      description: Not Found
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetail' }
   schemas:
     PetType:
       type: string
@@ -45,3 +58,12 @@ components:
         lat: { type: number }
         lng: { type: number }
         allowedPets: { type: array, items: { $ref: '#/components/schemas/PetType' } }
+    ProblemDetail:
+      description: RFC 9457 Problem Details
+      type: object
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string, format: uri-reference }

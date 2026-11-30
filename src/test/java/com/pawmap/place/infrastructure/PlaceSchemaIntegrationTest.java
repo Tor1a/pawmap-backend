@@ -1,0 +1,105 @@
+package com.pawmap.place.infrastructure;
+
+import com.pawmap.TestcontainersConfiguration;
+import com.pawmap.place.domain.PetType;
+import com.pawmap.place.domain.PlaceCategory;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/**
+ * DB 의 CHECK 제약이 도메인 규칙(enum, PlaceId, PlaceName, Address)과 일치하는지 검증한다. enum 에 값을 추가하고
+ * 마이그레이션을 빠뜨리면 실패한다.
+ */
+@SpringBootTest
+@Import(TestcontainersConfiguration.class)
+@Transactional
+class PlaceSchemaIntegrationTest {
+
+	@Autowired
+	JdbcTemplate jdbcTemplate;
+
+	@ParameterizedTest
+	@EnumSource
+	void 모든_PlaceCategory를_저장할_수_있다(PlaceCategory category) {
+		assertThat(insertPlace(category.name())).isPositive();
+	}
+
+	@ParameterizedTest
+	@EnumSource
+	void 모든_PetType을_저장할_수_있다(PetType petType) {
+		assertThat(insertPet(insertPlace("CAFE"), petType.name())).isEqualTo(1);
+	}
+
+	@Test
+	void 정의되지_않은_category는_저장할_수_없다() {
+		assertThatThrownBy(() -> insertPlace("MUSEUM")).isInstanceOf(DataIntegrityViolationException.class)
+			.hasMessageContaining("ck_place_category");
+	}
+
+	@Test
+	void 정의되지_않은_pet_type은_저장할_수_없다() {
+		Long placeId = insertPlace("CAFE");
+
+		assertThatThrownBy(() -> insertPet(placeId, "BIRD")).isInstanceOf(DataIntegrityViolationException.class)
+			.hasMessageContaining("ck_place_allowed_pet_pet_type");
+	}
+
+	@ParameterizedTest
+	@ValueSource(longs = { 0, -1 })
+	void 양수가_아닌_id는_저장할_수_없다(long id) {
+		assertThatThrownBy(() -> jdbcTemplate.update("""
+				INSERT INTO place (id, name, category, latitude, longitude) VALUES (?, '장소', 'CAFE', 37.5, 127.0)
+				""", id)).isInstanceOf(DataIntegrityViolationException.class)
+			.hasMessageContaining("ck_place_id_positive");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "", " ", "\t\n", "\u3000" })
+	void 비어_있거나_공백뿐인_name은_저장할_수_없다(String name) {
+		assertThatThrownBy(() -> insertPlace(name, null)).isInstanceOf(DataIntegrityViolationException.class)
+			.hasMessageContaining("ck_place_name_not_blank");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "", " ", "\t\n", "\u3000" })
+	void 비어_있거나_공백뿐인_address는_저장할_수_없다(String address) {
+		assertThatThrownBy(() -> insertPlace("장소", address)).isInstanceOf(DataIntegrityViolationException.class)
+			.hasMessageContaining("ck_place_address_not_blank");
+	}
+
+	@Test
+	void address는_NULL이거나_내용이_있으면_저장할_수_있다() {
+		assertThat(insertPlace("장소", null)).isEqualTo(1);
+		assertThat(insertPlace("장소", "서울 중구 세종대로 110")).isEqualTo(1);
+	}
+
+	private int insertPlace(String name, String address) {
+		return jdbcTemplate.update("""
+				INSERT INTO place (name, category, address, latitude, longitude) VALUES (?, 'CAFE', ?, 37.5, 127.0)
+				""", name, address);
+	}
+
+	private Long insertPlace(String category) {
+		return jdbcTemplate.queryForObject("""
+				INSERT INTO place (name, category, latitude, longitude) VALUES ('장소', ?, 37.5, 127.0) RETURNING id
+				""", Long.class, category);
+	}
+
+	private int insertPet(Long placeId, String petType) {
+		return jdbcTemplate.update("INSERT INTO place_allowed_pet (place_id, pet_type) VALUES (?, ?)", placeId,
+				petType);
+	}
+
+}
