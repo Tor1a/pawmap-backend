@@ -1,0 +1,45 @@
+package com.pawmap.place.infrastructure;
+
+import java.util.List;
+
+import com.pawmap.place.domain.Place;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+interface PlaceJpaRepository extends JpaRepository<Place, Long> {
+
+	/**
+	 * 반경 안 장소 id를 가까운 순(같으면 id 오름차순)으로 조회한다. place.location 은 geography(Point, 4326).
+	 */
+	@Query(value = """
+			SELECT p.id
+			FROM place p
+			WHERE ST_DWithin(p.location, CAST(ST_SetSRID(ST_MakePoint(:lng, :lat), 4326) AS geography), :radius)
+			ORDER BY ST_Distance(p.location, CAST(ST_SetSRID(ST_MakePoint(:lng, :lat), 4326) AS geography)), p.id
+			""", nativeQuery = true)
+	List<Long> findIdsWithin(@Param("lat") double lat, @Param("lng") double lng, @Param("radius") double radiusMeters);
+
+	@Query(value = """
+			SELECT p.id
+			FROM place p
+			WHERE ST_DWithin(p.location, CAST(ST_SetSRID(ST_MakePoint(:lng, :lat), 4326) AS geography), :radius)
+			  AND EXISTS (SELECT 1 FROM place_allowed_pet ap WHERE ap.place_id = p.id AND ap.pet_type = :petType)
+			ORDER BY ST_Distance(p.location, CAST(ST_SetSRID(ST_MakePoint(:lng, :lat), 4326) AS geography)), p.id
+			""", nativeQuery = true)
+	List<Long> findIdsWithinAllowing(@Param("lat") double lat, @Param("lng") double lng,
+			@Param("radius") double radiusMeters, @Param("petType") String petType);
+
+	/**
+	 * id 목록을 배열 파라미터 하나로 넘긴다. {@code IN :ids} 는 id 마다 파라미터를 만들어 JDBC 한도(65,535개)를 넘을 수 있다.
+	 */
+	@Query("""
+			SELECT DISTINCT p
+			FROM Place p
+			LEFT JOIN FETCH p.allowedPets
+			WHERE cast(sql('(? = ANY(?))', p.id, :ids) as Boolean) = true
+			""")
+	List<Place> findAllWithAllowedPetsByIdIn(@Param("ids") Long[] ids);
+
+}
