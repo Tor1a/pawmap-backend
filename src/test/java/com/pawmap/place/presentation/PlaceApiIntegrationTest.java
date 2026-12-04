@@ -1,15 +1,22 @@
 package com.pawmap.place.presentation;
 
+import java.time.LocalDate;
+import java.util.List;
 import java.util.Set;
 
 import com.pawmap.TestcontainersConfiguration;
+import com.pawmap.place.domain.AccompanyScope;
 import com.pawmap.place.domain.Address;
 import com.pawmap.place.domain.Location;
+import com.pawmap.place.domain.PetDataSource;
+import com.pawmap.place.domain.PetPolicyEvidence;
 import com.pawmap.place.domain.PetType;
 import com.pawmap.place.domain.Place;
 import com.pawmap.place.domain.PlaceCategory;
+import com.pawmap.place.domain.PlaceFixtures;
 import com.pawmap.place.domain.PlaceName;
 import com.pawmap.place.domain.PlaceRepository;
+import com.pawmap.place.domain.SourceRecordId;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 
@@ -150,7 +157,7 @@ class PlaceApiIntegrationTest {
 	}
 
 	@Test
-	void DB에_허용_반려동물이_없는_장소가_있어도_목록과_상세를_조회한다() throws Exception {
+	void DB에_근거와_허용_반려동물이_없는_장소가_있어도_목록과_상세를_조회한다() throws Exception {
 		// 도메인으로는 등록할 수 없지만 SQL 로 직접 넣으면 생길 수 있는 데이터
 		Long id = jdbcTemplate.queryForObject("""
 				INSERT INTO place (name, category, latitude, longitude)
@@ -159,7 +166,9 @@ class PlaceApiIntegrationTest {
 
 		mockMvc.perform(get("/api/places/{id}", id))
 			.andExpect(status().isOk())
-			.andExpect(jsonPath("$.allowedPets", empty()));
+			.andExpect(jsonPath("$.allowedPets", empty()))
+			.andExpect(jsonPath("$.petDedicated").value(false))
+			.andExpect(jsonPath("$.petPolicies", empty()));
 		mockMvc.perform(get("/api/places").param("lat", "37.5665").param("lng", "126.9780"))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$", hasSize(1)))
@@ -170,9 +179,59 @@ class PlaceApiIntegrationTest {
 			.andExpect(jsonPath("$", hasSize(0)));
 	}
 
+	@Test
+	void 목록과_상세는_출처별_동반_근거를_최신순으로_반환하고_없는_원문은_키를_생략한다() throws Exception {
+		PetPolicyEvidence kcisa = PetPolicyEvidence.of(PetDataSource.KCISA, new SourceRecordId("문화정보원 레코드"),
+				Set.of(PetType.DOG, PetType.CAT), AccompanyScope.PARTIAL, "15kg 이하", "야외만 반려동물 동반 가능",
+				"1마리당 5,000원", LocalDate.of(2022, 11, 30));
+		PetPolicyEvidence kto = PetPolicyEvidence.of(PetDataSource.KTO, new SourceRecordId("126508"),
+				Set.of(PetType.DOG), AccompanyScope.ALL_AREAS, null, null, null, LocalDate.of(2024, 5, 1));
+		Place place = placeRepository.save(Place.register(new PlaceName("멍멍 카페"), PlaceCategory.CULTURE, null,
+				new Location(37.5670, 126.9780), true, List.of(kcisa, kto)));
+		entityManager.flush();
+		entityManager.clear();
+		long id = place.id().orElseThrow().value();
+
+		for (String path : List.of("$[0]", "$")) {
+			var request = path.equals("$") ? get("/api/places/{id}", id)
+					: get("/api/places").param("lat", "37.5665").param("lng", "126.9780");
+			mockMvc.perform(request)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath(path + ".category").value("CULTURE"))
+				.andExpect(jsonPath(path + ".petDedicated").value(true))
+				.andExpect(jsonPath(path + ".allowedPets", contains("DOG", "CAT")))
+				.andExpect(jsonPath(path + ".petPolicies", hasSize(2)))
+				.andExpect(jsonPath(path + ".petPolicies[0].source").value("KTO"))
+				.andExpect(jsonPath(path + ".petPolicies[0].sourceName").value("한국관광공사"))
+				.andExpect(jsonPath(path + ".petPolicies[0].scope").value("ALL_AREAS"))
+				.andExpect(jsonPath(path + ".petPolicies[0].allowedPets", contains("DOG")))
+				.andExpect(jsonPath(path + ".petPolicies[0].verifiedOn").value("2024-05-01"))
+				.andExpect(jsonPath(path + ".petPolicies[0]", not(hasKey("sizeLimit"))))
+				.andExpect(jsonPath(path + ".petPolicies[0]", not(hasKey("conditions"))))
+				.andExpect(jsonPath(path + ".petPolicies[0]", not(hasKey("extraFee"))))
+				.andExpect(jsonPath(path + ".petPolicies[1].source").value("KCISA"))
+				.andExpect(jsonPath(path + ".petPolicies[1].sourceName").value("한국문화정보원"))
+				.andExpect(jsonPath(path + ".petPolicies[1].scope").value("PARTIAL"))
+				.andExpect(jsonPath(path + ".petPolicies[1].allowedPets", contains("DOG", "CAT")))
+				.andExpect(jsonPath(path + ".petPolicies[1].sizeLimit").value("15kg 이하"))
+				.andExpect(jsonPath(path + ".petPolicies[1].conditions").value("야외만 반려동물 동반 가능"))
+				.andExpect(jsonPath(path + ".petPolicies[1].extraFee").value("1마리당 5,000원"))
+				.andExpect(jsonPath(path + ".petPolicies[1].verifiedOn").value("2022-11-30"));
+		}
+	}
+
+	@Test
+	void 반려동물_전용이_아닌_장소는_petDedicated가_false() throws Exception {
+		Place place = save("공원", null, 37.5670, 126.9780, PetType.DOG);
+
+		mockMvc.perform(get("/api/places/{id}", place.id().orElseThrow().value()))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.petDedicated").value(false))
+			.andExpect(jsonPath("$.petPolicies", hasSize(1)));
+	}
+
 	private Place save(String name, Address address, double lat, double lng, PetType... pets) {
-		Place place = placeRepository.save(Place.register(new PlaceName(name), PlaceCategory.CAFE, address,
-				new Location(lat, lng), Set.of(pets)));
+		Place place = placeRepository.save(PlaceFixtures.place(name, address, new Location(lat, lng), pets));
 		entityManager.flush();
 		entityManager.clear();
 		return place;

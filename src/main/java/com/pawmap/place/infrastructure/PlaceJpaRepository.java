@@ -32,14 +32,19 @@ interface PlaceJpaRepository extends JpaRepository<Place, Long> {
 			@Param("radius") double radiusMeters, @Param("petType") String petType);
 
 	/**
+	 * 장소를 허용 반려동물·동반 근거(근거별 반려동물 포함)와 함께 한 쿼리로 읽는다.
+	 * <p>
 	 * id 목록을 배열 파라미터 하나로 넘긴다. {@code IN :ids} 는 id 마다 파라미터를 만들어 JDBC 한도(65,535개)를 넘을 수 있다.
+	 * 세 컬렉션 모두 Set 이라 조인으로 늘어난 행이 중복 원소가 되지 않는다.
 	 */
 	@Query("""
 			SELECT DISTINCT p
 			FROM Place p
 			LEFT JOIN FETCH p.allowedPets
+			LEFT JOIN FETCH p.evidences e
+			LEFT JOIN FETCH e.allowedPets
 			WHERE cast(sql('(? = ANY(?))', p.id, :ids) as Boolean) = true
 			""")
-	List<Place> findAllWithAllowedPetsByIdIn(@Param("ids") Long[] ids);
+	List<Place> findAllWithPetsAndPoliciesByIdIn(@Param("ids") Long[] ids);
 
 }
