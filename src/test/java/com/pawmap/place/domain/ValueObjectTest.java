@@ -27,6 +27,15 @@ class ValueObjectTest {
 		assertThatThrownBy(() -> new Location(0, lng)).isInstanceOf(IllegalArgumentException.class);
 	}
 
+	@Test
+	void SourceRecordId는_앞뒤_공백을_제거하고_빈_값과_너무_긴_값을_거부한다() {
+		assertThat(new SourceRecordId(" 126508 ").value()).isEqualTo("126508");
+		assertThatThrownBy(() -> new SourceRecordId(" ")).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> new SourceRecordId(null)).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> new SourceRecordId("1".repeat(SourceRecordId.MAX_LENGTH + 1)))
+			.isInstanceOf(IllegalArgumentException.class);
+	}
+
 	@ParameterizedTest
 	@ValueSource(ints = { 0, -1 })
 	void SearchRadius는_양수만_허용한다(int meters) {
