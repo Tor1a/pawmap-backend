@@ -49,15 +49,33 @@ components:
       enum: [DOG, CAT]
     Place:
       type: object
-      required: [id, name, category, lat, lng, allowedPets]
+      required: [id, name, category, lat, lng, allowedPets, petDedicated, petPolicies]
       properties:
         id: { type: integer, format: int64 }
         name: { type: string }
-        category: { type: string, description: '예: CAFE, RESTAURANT, PARK, ACCOMMODATION' }
+        category: { type: string, description: '예: CAFE, RESTAURANT, PARK, ACCOMMODATION, TOURIST_SPOT(관광지·여행지·레포츠), CULTURE(박물관·미술관·문예회관·문화시설)' }
         address: { type: string }
         lat: { type: number }
         lng: { type: number }
+        allowedPets: { type: array, description: 모든 petPolicies의 allowedPets 합집합, items: { $ref: '#/components/schemas/PetType' } }
+        petDedicated: { type: boolean, description: 애견카페처럼 반려동물 전용 장소인지 }
+        petPolicies:
+          type: array
+          description: 출처별 반려동물 동반 근거. verifiedOn 최신순
+          items: { $ref: '#/components/schemas/PetPolicy' }
+    PetPolicy:
+      description: 한 출처(공공데이터)가 밝힌 반려동물 동반 정보. 문장 필드는 원문에서 앞뒤 공백만 제거한 값이며, 값이 없거나 공백뿐이면 키를 생략한다
+      type: object
+      required: [source, sourceName, scope, allowedPets, verifiedOn]
+      properties:
+        source: { type: string, enum: [KTO, KCISA], description: 'KTO: 한국관광공사, KCISA: 한국문화정보원' }
+        sourceName: { type: string, description: '출처 표시 이름 (예: 한국관광공사)' }
+        scope: { type: string, enum: [ALL_AREAS, PARTIAL, UNKNOWN], description: '동반 가능 구역. ALL_AREAS: 전 구역, PARTIAL: 일부 구역, UNKNOWN: 알 수 없음' }
         allowedPets: { type: array, items: { $ref: '#/components/schemas/PetType' } }
+        sizeLimit: { type: string, description: 크기 제한 (원문에서 앞뒤 공백 제거) }
+        conditions: { type: string, description: 제한·주의 사항 (원문에서 앞뒤 공백 제거) }
+        extraFee: { type: string, description: 추가 요금 (원문에서 앞뒤 공백 제거) }
+        verifiedOn: { type: string, format: date, description: 출처가 이 정보를 작성·수정한 날짜 }
     ProblemDetail:
       description: RFC 9457 Problem Details
       type: object

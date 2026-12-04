@@ -12,11 +12,12 @@ import com.pawmap.place.application.PlaceResult;
  */
 record PlaceResponse(long id, String name, String category,
 		@JsonInclude(JsonInclude.Include.NON_NULL) String address, double lat, double lng,
-		List<String> allowedPets) {
+		List<String> allowedPets, boolean petDedicated, List<PetPolicyResponse> petPolicies) {
 
 	static PlaceResponse from(PlaceResult result) {
 		return new PlaceResponse(result.id(), result.name(), result.category(), result.address(), result.lat(),
-				result.lng(), result.allowedPets());
+				result.lng(), result.allowedPets(), result.petDedicated(),
+				result.petPolicies().stream().map(PetPolicyResponse::from).toList());
 	}
 
 }

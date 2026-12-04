@@ -36,6 +36,11 @@ class JpaPlaceRepository implements PlaceRepository {
 	}
 
 	@Override
+	public void delete(Place place) {
+		jpaRepository.delete(place);
+	}
+
+	@Override
 	public List<Place> findNearby(Location center, SearchRadius radius) {
 		return loadInOrder(jpaRepository.findIdsWithin(center.lat(), center.lng(), radius.meters()));
 	}
@@ -47,7 +52,7 @@ class JpaPlaceRepository implements PlaceRepository {
 	}
 
 	/**
-	 * 거리순 id 목록으로 애그리거트를 한 번에(허용 반려동물 포함) 읽고, id 순서를 유지한다.
+	 * 거리순 id 목록으로 애그리거트를 한 번에(허용 반려동물·동반 근거 포함) 읽고, id 순서를 유지한다.
 	 * <p>
 	 * 두 쿼리가 같은 스냅샷을 읽는지는 호출하는 트랜잭션의 격리 수준에 달려 있다 (PlaceQueryService 는 REPEATABLE READ).
 	 * READ COMMITTED 로 호출하면 그 사이에 삭제된 장소가 두 번째 결과에 없을 수 있으므로 건너뛴다.
@@ -56,7 +61,7 @@ class JpaPlaceRepository implements PlaceRepository {
 		if (orderedIds.isEmpty()) {
 			return List.of();
 		}
-		Map<Long, Place> byId = jpaRepository.findAllWithAllowedPetsByIdIn(orderedIds.toArray(Long[]::new))
+		Map<Long, Place> byId = jpaRepository.findAllWithPetsAndPoliciesByIdIn(orderedIds.toArray(Long[]::new))
 			.stream()
 			.collect(Collectors.toMap(p -> p.id().orElseThrow().value(), Function.identity()));
 		return orderedIds.stream().map(byId::get).filter(Objects::nonNull).toList();

@@ -57,6 +57,14 @@ class PlaceSearchSnapshotIntegrationTest {
 	@Autowired
 	AtomicReference<Runnable> betweenQueries;
 
+	/** 허용 반려동물 합집합과 근거의 반려동물을 함께 CAT → DOG 로 바꾼다 (애그리거트가 하는 변경과 같은 결과). */
+	private static final String CHANGE_CAT_TO_DOG = """
+			WITH union_changed AS (UPDATE place_allowed_pet SET pet_type = 'DOG' WHERE place_id = ? RETURNING place_id)
+			UPDATE place_pet_evidence_pet SET pet_type = 'DOG'
+			FROM place_pet_evidence e, union_changed
+			WHERE e.place_id = union_changed.place_id AND evidence_id = e.id
+			""";
+
 	long placeId;
 
 	@BeforeEach
@@ -66,6 +74,11 @@ class PlaceSearchSnapshotIntegrationTest {
 				VALUES ('고양이 카페', 'CAFE', 37.5670, 126.9780) RETURNING id
 				""", Long.class);
 		jdbcTemplate.update("INSERT INTO place_allowed_pet (place_id, pet_type) VALUES (?, 'CAT')", placeId);
+		Long evidenceId = jdbcTemplate.queryForObject("""
+				INSERT INTO place_pet_evidence (place_id, source, source_record_id, scope, verified_on)
+				VALUES (?, 'KCISA', 'snapshot-' || ?, 'ALL_AREAS', DATE '2022-11-30') RETURNING id
+				""", Long.class, placeId, placeId);
+		jdbcTemplate.update("INSERT INTO place_pet_evidence_pet (evidence_id, pet_type) VALUES (?, 'CAT')", evidenceId);
 	}
 
 	@AfterEach
@@ -76,11 +89,13 @@ class PlaceSearchSnapshotIntegrationTest {
 
 	@Test
 	void 두_쿼리_사이에_허용_반려동물이_바뀌어도_검색_조건과_응답이_일치한다() {
-		commitBetweenQueries("UPDATE place_allowed_pet SET pet_type = 'DOG' WHERE place_id = ?");
+		commitBetweenQueries(CHANGE_CAT_TO_DOG);
 
-		assertThat(placeQueryService.searchNearby(CAT_NEARBY)).singleElement()
-			.extracting(PlaceResult::allowedPets)
-			.isEqualTo(List.of("CAT"));
+		assertThat(placeQueryService.searchNearby(CAT_NEARBY)).singleElement().satisfies(place -> {
+			assertThat(place.allowedPets()).containsExactly("CAT");
+			assertThat(place.petPolicies()).singleElement()
+				.satisfies(policy -> assertThat(policy.allowedPets()).containsExactly("CAT"));
+		});
 
 		assertThat(placeQueryService.searchNearby(CAT_NEARBY)).isEmpty(); // 다음 검색에는 커밋된 변경이 보인다
 	}
@@ -97,19 +112,28 @@ class PlaceSearchSnapshotIntegrationTest {
 	}
 
 	@Test
-	void 상세_조회_중에_장소와_허용_반려동물이_함께_바뀌어도_같은_시점의_값을_반환한다() {
+	void 상세_조회_중에_장소와_허용_반려동물과_근거가_함께_바뀌어도_같은_시점의_값을_반환한다() {
 		commitBetweenQueries("""
-				WITH renamed AS (UPDATE place SET name = '강아지 카페' WHERE id = ? RETURNING id)
-				UPDATE place_allowed_pet SET pet_type = 'DOG' FROM renamed WHERE place_id = renamed.id
+				WITH renamed AS (UPDATE place SET name = '강아지 카페' WHERE id = ? RETURNING id),
+				     union_changed AS (
+				         UPDATE place_allowed_pet SET pet_type = 'DOG' FROM renamed WHERE place_id = renamed.id
+				     )
+				UPDATE place_pet_evidence_pet SET pet_type = 'DOG'
+				FROM place_pet_evidence e, renamed
+				WHERE e.place_id = renamed.id AND evidence_id = e.id
 				""");
 
 		PlaceResult before = placeQueryService.getPlace(placeId);
 		assertThat(before.name()).isEqualTo("고양이 카페");
 		assertThat(before.allowedPets()).containsExactly("CAT");
+		assertThat(before.petPolicies()).singleElement()
+			.satisfies(policy -> assertThat(policy.allowedPets()).containsExactly("CAT"));
 
 		PlaceResult after = placeQueryService.getPlace(placeId);
 		assertThat(after.name()).isEqualTo("강아지 카페");
 		assertThat(after.allowedPets()).containsExactly("DOG");
+		assertThat(after.petPolicies()).singleElement()
+			.satisfies(policy -> assertThat(policy.allowedPets()).containsExactly("DOG"));
 	}
 
 	/** 첫 번째 쿼리 직후, 별도 트랜잭션에서 변경을 한 번 커밋한다. */
@@ -142,8 +166,8 @@ class PlaceSearchSnapshotIntegrationTest {
 				if (change != null) {
 					change.run();
 				}
-				return real.findAllWithAllowedPetsByIdIn(call.getArgument(0));
-			}).when(interleaving).findAllWithAllowedPetsByIdIn(any(Long[].class));
+				return real.findAllWithPetsAndPoliciesByIdIn(call.getArgument(0));
+			}).when(interleaving).findAllWithPetsAndPoliciesByIdIn(any(Long[].class));
 			// 상세: 장소 본체를 읽은 직후(허용 반려동물 지연 로딩 전)에 실행한다
 			doAnswer(call -> {
 				Optional<Place> place = real.findById(call.getArgument(0));

@@ -1,17 +1,24 @@
 package com.pawmap.place.infrastructure;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 
 import com.pawmap.TestcontainersConfiguration;
+import com.pawmap.place.domain.AccompanyScope;
 import com.pawmap.place.domain.Location;
+import com.pawmap.place.domain.PetDataSource;
+import com.pawmap.place.domain.PetPolicy;
+import com.pawmap.place.domain.PetPolicyEvidence;
 import com.pawmap.place.domain.PetType;
 import com.pawmap.place.domain.Place;
 import com.pawmap.place.domain.PlaceCategory;
+import com.pawmap.place.domain.PlaceFixtures;
 import com.pawmap.place.domain.PlaceId;
 import com.pawmap.place.domain.PlaceName;
 import com.pawmap.place.domain.PlaceRepository;
 import com.pawmap.place.domain.SearchRadius;
+import com.pawmap.place.domain.SourceRecordId;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 
@@ -145,9 +152,102 @@ class JpaPlaceRepositoryIntegrationTest {
 		assertThat(result.getLast().allowedPets()).containsExactly(PetType.DOG);
 	}
 
+	@Test
+	void 근거와_반려동물_전용_여부를_저장하고_다시_읽는다() {
+		PetPolicyEvidence kto = PetPolicyEvidence.of(PetDataSource.KTO, new SourceRecordId("126508"),
+				Set.of(PetType.DOG), AccompanyScope.PARTIAL, "소형견", "목줄 착용", null, LocalDate.of(2024, 5, 1));
+		PetPolicyEvidence kcisa = PetPolicyEvidence.of(PetDataSource.KCISA, new SourceRecordId("멍멍카페|서울 중구"),
+				Set.of(PetType.DOG, PetType.CAT), AccompanyScope.ALL_AREAS, null, null, "1마리당 5000원",
+				LocalDate.of(2022, 11, 30));
+		Place saved = placeRepository.save(Place.register(new PlaceName("멍멍 카페"), PlaceCategory.CAFE, null, CENTER,
+				true, List.of(kcisa, kto)));
+		flushAndClear();
+
+		Place found = placeRepository.findById(saved.id().orElseThrow()).orElseThrow();
+
+		assertThat(found.isPetDedicated()).isTrue();
+		assertThat(found.allowedPets()).containsExactly(PetType.DOG, PetType.CAT);
+		assertThat(found.petPolicies()).hasSize(2);
+		PetPolicy first = found.petPolicies().getFirst();
+		assertThat(first.source()).isEqualTo(PetDataSource.KTO);
+		assertThat(first.sourceRecordId()).isEqualTo(new SourceRecordId("126508"));
+		assertThat(first.scope()).isEqualTo(AccompanyScope.PARTIAL);
+		assertThat(first.allowedPets()).containsExactly(PetType.DOG);
+		assertThat(first.sizeLimit()).contains("소형견");
+		assertThat(first.conditions()).contains("목줄 착용");
+		assertThat(first.extraFee()).isEmpty();
+		assertThat(first.verifiedOn()).isEqualTo(LocalDate.of(2024, 5, 1));
+		assertThat(found.petPolicies().get(1).extraFee()).contains("1마리당 5000원");
+		assertThat(found.petPolicies().get(1).allowedPets()).containsExactly(PetType.DOG, PetType.CAT);
+	}
+
+	@Test
+	void 목록_조회도_근거를_함께_읽는다() {
+		Place place = placeRepository.save(Place.register(new PlaceName("둘다"), PlaceCategory.CAFE, null, CENTER,
+				false, List.of(PlaceFixtures.evidence(PetType.DOG), PlaceFixtures.evidence(PetType.DOG, PetType.CAT))));
+		flushAndClear();
+
+		List<Place> result = placeRepository.findNearby(CENTER, new SearchRadius(100));
+
+		assertThat(result).singleElement().satisfies(p -> {
+			assertThat(p.id()).isEqualTo(place.id());
+			assertThat(p.petPolicies()).hasSize(2); // 조인으로 늘어난 행이 근거를 중복시키지 않는다
+			assertThat(p.allowedPets()).containsExactly(PetType.DOG, PetType.CAT);
+		});
+	}
+
+	@Test
+	void 같은_출처_레코드의_근거를_교체하면_행을_고치고_합집합을_다시_저장한다() {
+		PetPolicyEvidence dogOnly = PlaceFixtures.evidence(PetDataSource.KCISA, "같은 레코드", PetType.DOG);
+		Place saved = placeRepository.save(Place.register(new PlaceName("카페"), PlaceCategory.CAFE, null, CENTER,
+				false, List.of(dogOnly)));
+		flushAndClear();
+
+		Place place = placeRepository.findById(saved.id().orElseThrow()).orElseThrow();
+		place.applyEvidence(PlaceFixtures.evidence(PetDataSource.KCISA, "같은 레코드", PetType.CAT));
+		flushAndClear(); // 지우고 새로 넣으면 (source, source_record_id) 유니크 제약에 걸린다
+
+		assertThat(placeRepository.findNearbyAllowing(CENTER, new SearchRadius(100), PetType.CAT)).hasSize(1);
+		assertThat(placeRepository.findNearbyAllowing(CENTER, new SearchRadius(100), PetType.DOG)).isEmpty();
+		assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM place_pet_evidence WHERE place_id = ?",
+				Integer.class, saved.id().orElseThrow().value()))
+			.isEqualTo(1);
+	}
+
+	@Test
+	void 근거를_제거하면_행과_합집합에서_빠진다() {
+		PetPolicyEvidence cat = PlaceFixtures.evidence(PetDataSource.KTO, "cat", PetType.CAT);
+		Place saved = placeRepository.save(Place.register(new PlaceName("카페"), PlaceCategory.CAFE, null, CENTER,
+				false, List.of(PlaceFixtures.evidence(PetType.DOG), cat)));
+		flushAndClear();
+
+		Place place = placeRepository.findById(saved.id().orElseThrow()).orElseThrow();
+		place.removeEvidence(PetDataSource.KTO, new SourceRecordId("cat"));
+		flushAndClear();
+
+		Place found = placeRepository.findById(saved.id().orElseThrow()).orElseThrow();
+		assertThat(found.petPolicies()).hasSize(1);
+		assertThat(found.allowedPets()).containsExactly(PetType.DOG);
+		assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM place_pet_evidence WHERE source_record_id = 'cat'",
+				Integer.class))
+			.isZero();
+	}
+
+	@Test
+	void 장소를_삭제하면_근거도_함께_지워진다() {
+		Place saved = save("카페", 37.5670, 126.9780, PetType.DOG, PetType.CAT);
+		flushAndClear();
+
+		placeRepository.delete(placeRepository.findById(saved.id().orElseThrow()).orElseThrow());
+		flushAndClear();
+
+		assertThat(placeRepository.findById(saved.id().orElseThrow())).isEmpty();
+		assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM place_pet_evidence", Integer.class)).isZero();
+		assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM place_pet_evidence_pet", Integer.class)).isZero();
+	}
+
 	private Place save(String name, double lat, double lng, PetType... pets) {
-		return placeRepository.save(Place.register(new PlaceName(name), PlaceCategory.CAFE, null,
-				new Location(lat, lng), Set.of(pets)));
+		return placeRepository.save(PlaceFixtures.place(name, null, new Location(lat, lng), pets));
 	}
 
 	private void flushAndClear() {
