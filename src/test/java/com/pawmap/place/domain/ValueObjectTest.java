@@ -27,6 +27,26 @@ class ValueObjectTest {
 		assertThatThrownBy(() -> new Location(0, lng)).isInstanceOf(IllegalArgumentException.class);
 	}
 
+	@Test
+	void Location_거리는_미터_단위_구면거리다() {
+		Location cityHall = new Location(37.5665, 126.9780);
+
+		assertThat(cityHall.distanceMetersTo(cityHall)).isZero();
+		// 위도 0.0045도 ≈ 500.4m
+		assertThat(cityHall.distanceMetersTo(new Location(37.5665 + 0.0045, 126.9780))).isBetween(499.0, 502.0);
+		// 서울시청 → 부산시청 약 325km
+		assertThat(cityHall.distanceMetersTo(new Location(35.1798, 129.0750))).isBetween(320_000.0, 330_000.0);
+	}
+
+	@Test
+	void SourceRecordId는_앞뒤_공백을_제거하고_빈_값과_너무_긴_값을_거부한다() {
+		assertThat(new SourceRecordId(" 126508 ").value()).isEqualTo("126508");
+		assertThatThrownBy(() -> new SourceRecordId(" ")).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> new SourceRecordId(null)).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> new SourceRecordId("1".repeat(SourceRecordId.MAX_LENGTH + 1)))
+			.isInstanceOf(IllegalArgumentException.class);
+	}
+
 	@ParameterizedTest
 	@ValueSource(ints = { 0, -1 })
 	void SearchRadius는_양수만_허용한다(int meters) {

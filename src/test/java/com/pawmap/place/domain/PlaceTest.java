@@ -1,11 +1,14 @@
 package com.pawmap.place.domain;
 
-import java.util.EnumSet;
+import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
+import static com.pawmap.place.domain.PlaceFixtures.evidence;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -15,69 +18,212 @@ class PlaceTest {
 
 	private static final Location SEOUL = new Location(37.5665, 126.9780);
 
+	private static final SourceRecordId KTO_ID = new SourceRecordId("126508");
+
+	private static Place register(PetPolicyEvidence... evidences) {
+		return Place.register(NAME, PlaceCategory.CAFE, null, SEOUL, false, List.of(evidences));
+	}
+
 	@Test
 	void 허용한_반려동물만_allows가_true() {
-		Place place = Place.register(NAME, PlaceCategory.CAFE, null, SEOUL, Set.of(PetType.DOG));
+		Place place = register(evidence(PetType.DOG));
 
 		assertThat(place.allows(PetType.DOG)).isTrue();
 		assertThat(place.allows(PetType.CAT)).isFalse();
 	}
 
 	@Test
-	void 허용_반려동물이_비어_있으면_등록할_수_없다() {
-		assertThatThrownBy(() -> Place.register(NAME, PlaceCategory.CAFE, null, SEOUL, Set.of()))
+	void 근거가_없으면_등록할_수_없다() {
+		assertThatThrownBy(() -> Place.register(NAME, PlaceCategory.CAFE, null, SEOUL, false, List.of()))
 			.isInstanceOf(IllegalArgumentException.class);
-		assertThatThrownBy(() -> Place.register(NAME, PlaceCategory.CAFE, null, SEOUL, null))
+		assertThatThrownBy(() -> Place.register(NAME, PlaceCategory.CAFE, null, SEOUL, false, null))
 			.isInstanceOf(IllegalArgumentException.class);
 	}
 
 	@Test
-	void 허용_반려동물에_null이_있으면_등록할_수_없다() {
-		Set<PetType> withNull = new HashSet<>();
-		withNull.add(PetType.DOG);
+	void 근거에_null이_있으면_등록할_수_없다() {
+		List<PetPolicyEvidence> withNull = new ArrayList<>();
+		withNull.add(evidence(PetType.DOG));
 		withNull.add(null);
 
-		assertThatThrownBy(() -> Place.register(NAME, PlaceCategory.CAFE, null, SEOUL, withNull))
+		assertThatThrownBy(() -> Place.register(NAME, PlaceCategory.CAFE, null, SEOUL, false, withNull))
+			.isInstanceOf(NullPointerException.class);
+	}
+
+	@Test
+	void 같은_출처_레코드의_근거가_중복되면_등록할_수_없다() {
+		assertThatThrownBy(() -> register(evidence(PetDataSource.KTO, "126508", PetType.DOG),
+				evidence(PetDataSource.KTO, "126508", PetType.CAT)))
 			.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	void 출처가_다르면_원본_레코드_ID가_같아도_다른_근거다() {
+		Place place = register(evidence(PetDataSource.KTO, "1", PetType.DOG),
+				evidence(PetDataSource.KCISA, "1", PetType.DOG));
+
+		assertThat(place.petPolicies()).hasSize(2);
 	}
 
 	@Test
 	void 필수값이_없으면_등록할_수_없다() {
-		Set<PetType> dog = Set.of(PetType.DOG);
-		assertThatThrownBy(() -> Place.register(null, PlaceCategory.CAFE, null, SEOUL, dog))
+		List<PetPolicyEvidence> dog = List.of(evidence(PetType.DOG));
+		assertThatThrownBy(() -> Place.register(null, PlaceCategory.CAFE, null, SEOUL, false, dog))
 			.isInstanceOf(NullPointerException.class);
-		assertThatThrownBy(() -> Place.register(NAME, null, null, SEOUL, dog)).isInstanceOf(NullPointerException.class);
-		assertThatThrownBy(() -> Place.register(NAME, PlaceCategory.CAFE, null, null, dog))
+		assertThatThrownBy(() -> Place.register(NAME, null, null, SEOUL, false, dog))
+			.isInstanceOf(NullPointerException.class);
+		assertThatThrownBy(() -> Place.register(NAME, PlaceCategory.CAFE, null, null, false, dog))
 			.isInstanceOf(NullPointerException.class);
 	}
 
 	@Test
 	void 주소는_선택이다() {
-		Place withoutAddress = Place.register(NAME, PlaceCategory.PARK, null, SEOUL, Set.of(PetType.DOG));
-		Place withAddress = Place.register(NAME, PlaceCategory.PARK, new Address("서울 중구 세종대로 110"), SEOUL,
-				Set.of(PetType.DOG));
+		Place withoutAddress = register(evidence(PetType.DOG));
+		Place withAddress = Place.register(NAME, PlaceCategory.PARK, new Address("서울 중구 세종대로 110"), SEOUL, false,
+				List.of(evidence(PetType.DOG)));
 
 		assertThat(withoutAddress.address()).isEmpty();
 		assertThat(withAddress.address()).contains(new Address("서울 중구 세종대로 110"));
 	}
 
 	@Test
-	void 등록_직후에는_id가_없다() {
-		Place place = Place.register(NAME, PlaceCategory.CAFE, null, SEOUL, Set.of(PetType.DOG));
+	void 반려동물_전용_여부를_가진다() {
+		Place dedicated = Place.register(NAME, PlaceCategory.CAFE, null, SEOUL, true, List.of(evidence(PetType.DOG)));
 
-		assertThat(place.id()).isEmpty();
+		assertThat(dedicated.isPetDedicated()).isTrue();
+		assertThat(register(evidence(PetType.DOG)).isPetDedicated()).isFalse();
 	}
 
 	@Test
-	void 허용_반려동물은_정렬된_읽기_전용_집합이고_원본_변경에_영향받지_않는다() {
-		Set<PetType> pets = new HashSet<>(Set.of(PetType.CAT, PetType.DOG));
-		Place place = Place.register(NAME, PlaceCategory.CAFE, null, SEOUL, pets);
-		pets.clear();
+	void 등록_직후에는_id가_없다() {
+		assertThat(register(evidence(PetType.DOG)).id()).isEmpty();
+	}
+
+	@Test
+	void 허용_반려동물은_모든_근거의_합집합이다() {
+		Place place = register(evidence(PetType.DOG), evidence(PetType.CAT));
+
+		assertThat(place.allowedPets()).containsExactly(PetType.DOG, PetType.CAT);
+	}
+
+	@Test
+	void 허용_반려동물은_정렬된_읽기_전용_집합이다() {
+		Place place = register(evidence(PetType.CAT, PetType.DOG));
 
 		assertThat(place.allowedPets()).containsExactly(PetType.DOG, PetType.CAT);
 		assertThatThrownBy(() -> place.allowedPets().add(PetType.DOG))
 			.isInstanceOf(UnsupportedOperationException.class);
-		assertThat(place.allowedPets()).isEqualTo(EnumSet.allOf(PetType.class));
+	}
+
+	@Test
+	void 새_출처_레코드의_근거를_반영하면_추가되고_합집합이_넓어진다() {
+		Place place = register(evidence(PetType.DOG));
+
+		place.applyEvidence(evidence(PetDataSource.KTO, "126508", PetType.CAT));
+
+		assertThat(place.petPolicies()).hasSize(2);
+		assertThat(place.allowedPets()).containsExactly(PetType.DOG, PetType.CAT);
+		assertThat(place.hasEvidence(PetDataSource.KTO, KTO_ID)).isTrue();
+	}
+
+	@Test
+	void 같은_출처_레코드의_근거를_반영하면_교체되고_합집합이_다시_계산된다() {
+		Place place = register(evidence(PetDataSource.KTO, "126508", PetType.DOG, PetType.CAT));
+		PetPolicyEvidence newer = PetPolicyEvidence.of(PetDataSource.KTO, KTO_ID, Set.of(PetType.DOG),
+				AccompanyScope.PARTIAL, "소형견", "목줄 착용", "5000원", LocalDate.of(2025, 1, 1));
+
+		place.applyEvidence(newer);
+
+		assertThat(place.petPolicies()).singleElement().satisfies(e -> {
+			assertThat(e.allowedPets()).containsExactly(PetType.DOG);
+			assertThat(e.scope()).isEqualTo(AccompanyScope.PARTIAL);
+			assertThat(e.sizeLimit()).contains("소형견");
+			assertThat(e.conditions()).contains("목줄 착용");
+			assertThat(e.extraFee()).contains("5000원");
+			assertThat(e.verifiedOn()).isEqualTo(LocalDate.of(2025, 1, 1));
+		});
+		assertThat(place.allowedPets()).containsExactly(PetType.DOG);
+	}
+
+	@Test
+	void 넘긴_근거_인스턴스를_나중에_다른_장소에_써도_서로_영향받지_않는다() {
+		PetPolicyEvidence given = evidence(PetDataSource.KTO, "126508", PetType.DOG);
+		Place place = register(given);
+		Place other = register(evidence(PetType.CAT));
+		other.applyEvidence(given);
+
+		other.applyEvidence(evidence(PetDataSource.KTO, "126508", PetType.CAT)); // other 의 근거만 바뀌어야 한다
+
+		assertThat(place.petPolicies()).singleElement()
+			.satisfies(p -> assertThat(p.allowedPets()).containsExactly(PetType.DOG));
+		assertThat(place.allowedPets()).containsExactly(PetType.DOG);
+	}
+
+	@Test
+	void 근거_조회_결과는_스냅샷이라_이후_변경을_반영하지_않고_고칠_수도_없다() {
+		Place place = register(evidence(PetDataSource.KTO, "126508", PetType.DOG));
+		PetPolicy before = place.petPolicies().getFirst();
+
+		place.applyEvidence(evidence(PetDataSource.KTO, "126508", PetType.CAT));
+
+		assertThat(before.allowedPets()).containsExactly(PetType.DOG);
+		assertThat(place.petPolicies().getFirst().allowedPets()).containsExactly(PetType.CAT);
+		assertThatThrownBy(() -> before.allowedPets().add(PetType.CAT))
+			.isInstanceOf(UnsupportedOperationException.class);
+	}
+
+	@Test
+	void 근거를_제거하면_합집합에서_빠진다() {
+		Place place = register(evidence(PetType.DOG), evidence(PetDataSource.KTO, "126508", PetType.CAT));
+
+		place.removeEvidence(PetDataSource.KTO, KTO_ID);
+
+		assertThat(place.petPolicies()).hasSize(1);
+		assertThat(place.allowedPets()).containsExactly(PetType.DOG);
+		assertThat(place.hasEvidence(PetDataSource.KTO, KTO_ID)).isFalse();
+	}
+
+	@Test
+	void 마지막_근거는_제거할_수_없고_isOnlyEvidence로_삭제_대상임을_알_수_있다() {
+		Place place = register(evidence(PetDataSource.KTO, "126508", PetType.DOG));
+
+		assertThat(place.isOnlyEvidence(PetDataSource.KTO, KTO_ID)).isTrue();
+		assertThatThrownBy(() -> place.removeEvidence(PetDataSource.KTO, KTO_ID))
+			.isInstanceOf(IllegalStateException.class);
+		assertThat(place.petPolicies()).hasSize(1);
+		assertThat(place.allowedPets()).containsExactly(PetType.DOG);
+	}
+
+	@Test
+	void 근거가_여럿이면_isOnlyEvidence는_false() {
+		Place place = register(evidence(PetDataSource.KTO, "126508", PetType.DOG), evidence(PetType.DOG));
+
+		assertThat(place.isOnlyEvidence(PetDataSource.KTO, KTO_ID)).isFalse();
+		assertThat(place.isOnlyEvidence(PetDataSource.KTO, new SourceRecordId("없음"))).isFalse();
+	}
+
+	@Test
+	void 없는_근거는_제거할_수_없다() {
+		Place place = register(evidence(PetType.DOG), evidence(PetType.CAT));
+
+		assertThatThrownBy(() -> place.removeEvidence(PetDataSource.KTO, KTO_ID))
+			.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	void 근거는_verifiedOn_최신순이고_같으면_출처_순이다() {
+		LocalDate old = LocalDate.of(2022, 11, 30);
+		LocalDate recent = LocalDate.of(2024, 5, 1);
+		Place place = register(evidenceOn(PetDataSource.KCISA, "a", old), evidenceOn(PetDataSource.KCISA, "b", recent),
+				evidenceOn(PetDataSource.KTO, "c", recent));
+
+		assertThat(place.petPolicies()).extracting(e -> e.sourceRecordId().value()).containsExactly("c", "b", "a");
+		assertThatThrownBy(() -> place.petPolicies().clear()).isInstanceOf(UnsupportedOperationException.class);
+	}
+
+	private static PetPolicyEvidence evidenceOn(PetDataSource source, String recordId, LocalDate verifiedOn) {
+		return PetPolicyEvidence.of(source, new SourceRecordId(recordId), new HashSet<>(Set.of(PetType.DOG)),
+				AccompanyScope.UNKNOWN, null, null, null, verifiedOn);
 	}
 
 }

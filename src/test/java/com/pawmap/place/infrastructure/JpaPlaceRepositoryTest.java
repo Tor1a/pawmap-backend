@@ -1,13 +1,11 @@
 package com.pawmap.place.infrastructure;
 
 import java.util.List;
-import java.util.Set;
 
 import com.pawmap.place.domain.Location;
 import com.pawmap.place.domain.PetType;
 import com.pawmap.place.domain.Place;
-import com.pawmap.place.domain.PlaceCategory;
-import com.pawmap.place.domain.PlaceName;
+import com.pawmap.place.domain.PlaceFixtures;
 import com.pawmap.place.domain.SearchRadius;
 import org.junit.jupiter.api.Test;
 
@@ -32,7 +30,7 @@ class JpaPlaceRepositoryTest {
 	void id_조회와_애그리거트_로딩_사이에_삭제된_장소는_건너뛰고_거리순을_유지한다() {
 		given(jpaRepository.findIdsWithin(anyDouble(), anyDouble(), anyDouble())).willReturn(List.of(3L, 1L, 2L));
 		// id 1은 두 번째 쿼리 전에 삭제됐다고 가정
-		given(jpaRepository.findAllWithAllowedPetsByIdIn(any(Long[].class)))
+		given(jpaRepository.findAllWithPetsAndPoliciesByIdIn(any(Long[].class)))
 			.willReturn(List.of(placeWithId(2L), placeWithId(3L)));
 
 		List<Place> result = repository.findNearby(new Location(37.5665, 126.9780), new SearchRadius(3000));
@@ -41,8 +39,7 @@ class JpaPlaceRepositoryTest {
 	}
 
 	private static Place placeWithId(long id) {
-		Place place = Place.register(new PlaceName("장소" + id), PlaceCategory.CAFE, null,
-				new Location(37.5665, 126.9780), Set.of(PetType.DOG));
+		Place place = PlaceFixtures.place("장소" + id, null, new Location(37.5665, 126.9780), PetType.DOG);
 		ReflectionTestUtils.setField(place, "id", id);
 		return place;
 	}

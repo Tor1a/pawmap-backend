@@ -1,12 +1,16 @@
 package com.pawmap.place.domain;
 
+import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
+import jakarta.persistence.CascadeType;
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
 import jakarta.persistence.ElementCollection;
@@ -18,14 +22,28 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
+import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
 
 /**
  * 반려동물 동반 가능 장소 (애그리거트 루트).
+ * <p>
+ * 불변식
+ * <ul>
+ * <li>출처별 동반 근거({@link PetPolicyEvidence})가 최소 하나 있다. 근거가 모두 사라질 장소는 삭제한다.</li>
+ * <li>같은 출처 레코드(source, sourceRecordId)의 근거는 하나뿐이다.</li>
+ * <li>허용 반려동물은 모든 근거의 허용 반려동물 합집합이다. 반경 검색이 이 값을 쓰므로 근거가 바뀔 때마다 다시
+ * 계산한다.</li>
+ * </ul>
  */
 @Entity
 @Table(name = "place")
 public class Place {
+
+	private static final Comparator<PetPolicy> LATEST_FIRST = Comparator.comparing(PetPolicy::verifiedOn)
+		.reversed()
+		.thenComparing(PetPolicy::source)
+		.thenComparing(p -> p.sourceRecordId().value());
 
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -44,41 +62,111 @@ public class Place {
 	@Embedded
 	private Location location;
 
+	@Column(name = "pet_dedicated", nullable = false)
+	private boolean petDedicated;
+
+	/** 모든 근거의 허용 반려동물 합집합 (반경 검색용으로 저장해 둔 계산 결과) */
 	@ElementCollection
 	@CollectionTable(name = "place_allowed_pet", joinColumns = @JoinColumn(name = "place_id"))
 	@Enumerated(EnumType.STRING)
 	@Column(name = "pet_type", nullable = false, length = 10)
 	private Set<PetType> allowedPets = new HashSet<>();
 
+	@OneToMany(cascade = CascadeType.ALL, orphanRemoval = true)
+	@JoinColumn(name = "place_id", nullable = false, updatable = false)
+	private Set<PetPolicyEvidence> evidences = new HashSet<>();
+
 	protected Place() {
 	}
 
-	private Place(PlaceName name, PlaceCategory category, Address address, Location location,
-			Set<PetType> allowedPets) {
+	private Place(PlaceName name, PlaceCategory category, Address address, Location location, boolean petDedicated,
+			Collection<PetPolicyEvidence> evidences) {
 		this.name = Objects.requireNonNull(name, "name");
 		this.category = Objects.requireNonNull(category, "category");
 		this.address = address;
 		this.location = Objects.requireNonNull(location, "location");
-		this.allowedPets = new HashSet<>(requireAtLeastOnePet(allowedPets));
+		this.petDedicated = petDedicated;
+		if (evidences == null || evidences.isEmpty()) {
+			throw new IllegalArgumentException("반려동물 동반 근거는 최소 하나 이상이어야 합니다");
+		}
+		for (PetPolicyEvidence evidence : evidences) {
+			Objects.requireNonNull(evidence, "evidence");
+			if (findEvidence(evidence.source(), evidence.sourceRecordId()).isPresent()) {
+				throw new IllegalArgumentException(
+						"같은 출처 레코드의 근거가 중복됩니다: " + evidence.source() + "/" + evidence.sourceRecordId().value());
+			}
+			this.evidences.add(evidence.copy());
+		}
+		recalculateAllowedPets();
 	}
 
 	/**
-	 * 새 장소를 등록한다. 반려동물 동반 장소이므로 허용 반려동물이 최소 하나 있어야 한다.
+	 * 새 장소를 등록한다. 반려동물 동반 장소이므로 동반 근거가 최소 하나 있어야 한다.
 	 * @param address 없으면 {@code null}
+	 * @param petDedicated 애견카페처럼 반려동물 전용 장소인지
+	 * @param evidences 출처 레코드(source, sourceRecordId)가 서로 달라야 한다
 	 */
 	public static Place register(PlaceName name, PlaceCategory category, Address address, Location location,
-			Set<PetType> allowedPets) {
-		return new Place(name, category, address, location, allowedPets);
+			boolean petDedicated, Collection<PetPolicyEvidence> evidences) {
+		return new Place(name, category, address, location, petDedicated, evidences);
 	}
 
-	private static Set<PetType> requireAtLeastOnePet(Set<PetType> pets) {
-		if (pets == null || pets.isEmpty()) {
-			throw new IllegalArgumentException("허용 반려동물은 최소 하나 이상이어야 합니다");
+	/**
+	 * 출처의 동반 근거를 반영한다. 같은 출처 레코드의 근거가 이미 있으면 새 내용으로 바꾸고, 없으면 추가한다.
+	 */
+	public void applyEvidence(PetPolicyEvidence evidence) {
+		Objects.requireNonNull(evidence, "evidence");
+		findEvidence(evidence.source(), evidence.sourceRecordId()).ifPresentOrElse(
+				existing -> existing.updateFrom(evidence), () -> this.evidences.add(evidence.copy()));
+		recalculateAllowedPets();
+	}
+
+	/**
+	 * 출처 레코드의 근거를 제거한다.
+	 * <p>
+	 * 근거가 모두 사라진 장소는 존재할 수 없으므로 마지막 근거는 제거할 수 없다. 호출하는 쪽은
+	 * {@link #isOnlyEvidence} 로 먼저 확인하고, 마지막 근거라면 장소를 삭제한다.
+	 * @throws IllegalArgumentException 해당 근거가 없을 때
+	 * @throws IllegalStateException 마지막 근거일 때
+	 */
+	public void removeEvidence(PetDataSource source, SourceRecordId sourceRecordId) {
+		PetPolicyEvidence target = findEvidence(source, sourceRecordId).orElseThrow(
+				() -> new IllegalArgumentException("근거가 없습니다: " + source + "/" + sourceRecordId.value()));
+		if (evidences.size() == 1) {
+			throw new IllegalStateException("마지막 근거는 제거할 수 없습니다. 근거가 모두 사라진 장소는 삭제해야 합니다");
 		}
-		if (pets.stream().anyMatch(Objects::isNull)) { // Set.of().contains(null)은 NPE를 던지므로 stream으로 검사
-			throw new IllegalArgumentException("허용 반려동물에 null이 포함될 수 없습니다");
-		}
-		return pets;
+		evidences.remove(target);
+		recalculateAllowedPets();
+	}
+
+	/**
+	 * 이 출처 레코드의 근거가 있는지.
+	 */
+	public boolean hasEvidence(PetDataSource source, SourceRecordId sourceRecordId) {
+		return findEvidence(source, sourceRecordId).isPresent();
+	}
+
+	/**
+	 * 이 출처 레코드의 근거가 장소의 유일한 근거인지. {@code true} 면 그 근거를 없앨 때 장소를 삭제해야 한다.
+	 */
+	public boolean isOnlyEvidence(PetDataSource source, SourceRecordId sourceRecordId) {
+		return evidences.size() == 1 && hasEvidence(source, sourceRecordId);
+	}
+
+	private Optional<PetPolicyEvidence> findEvidence(PetDataSource source, SourceRecordId sourceRecordId) {
+		Objects.requireNonNull(source, "source");
+		Objects.requireNonNull(sourceRecordId, "sourceRecordId");
+		return evidences.stream().filter(e -> e.isFrom(source, sourceRecordId)).findFirst();
+	}
+
+	/**
+	 * 저장된 집합을 통째로 바꾸지 않고 차이만 반영해, 바뀌지 않은 행을 다시 쓰지 않게 한다.
+	 */
+	private void recalculateAllowedPets() {
+		Set<PetType> union = EnumSet.noneOf(PetType.class);
+		evidences.forEach(e -> union.addAll(e.allowedPets()));
+		allowedPets.retainAll(union);
+		allowedPets.addAll(union);
 	}
 
 	public boolean allows(PetType petType) {
@@ -108,8 +196,12 @@ public class Place {
 		return location;
 	}
 
+	public boolean isPetDedicated() {
+		return petDedicated;
+	}
+
 	/**
-	 * 허용 반려동물 (enum 선언 순서로 정렬된 읽기 전용 집합).
+	 * 허용 반려동물 (모든 근거의 합집합, enum 선언 순서로 정렬된 읽기 전용 집합).
 	 * <p>
 	 * 등록할 때는 최소 하나가 필요하지만, SQL 로 직접 넣은 데이터는 비어 있을 수 있다. {@code EnumSet.copyOf} 는 빈
 	 * 컬렉션에 예외를 던지므로 쓰지 않는다.
@@ -118,6 +210,15 @@ public class Place {
 		EnumSet<PetType> sorted = EnumSet.noneOf(PetType.class);
 		sorted.addAll(allowedPets);
 		return Collections.unmodifiableSet(sorted);
+	}
+
+	/**
+	 * 출처별 동반 근거의 스냅샷 (verifiedOn 최신순, 같으면 출처·원본 레코드 ID 순). 읽기 전용이다.
+	 * <p>
+	 * 내부 엔티티를 내보내지 않으므로 근거는 {@link #applyEvidence}, {@link #removeEvidence} 로만 바뀐다.
+	 */
+	public List<PetPolicy> petPolicies() {
+		return evidences.stream().map(PetPolicyEvidence::toPolicy).sorted(LATEST_FIRST).toList();
 	}
 
 }
