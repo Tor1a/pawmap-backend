@@ -1,5 +1,9 @@
 package com.pawmap.place.domain;
 
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Set;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -53,6 +57,91 @@ class PlaceMatcherTest {
 	@Test
 	void 이름_정리는_공백_괄호_가운뎃점을_지우고_소문자로_바꾼다() {
 		assertThat(PlaceMatcher.normalize(" 서울 숲 (Seoul·Forest)ㆍ[A] ")).isEqualTo("서울숲seoulforesta");
+	}
+
+	@Test
+	void 같은_출처의_근거가_있는_후보는_이름이_같아도_합치지_않는다() {
+		Place sameSource = place("남이섬", HERE, PetDataSource.KCISA);
+
+		assertThat(matcher.findSamePlace(new PlaceName("남이섬"), HERE, PetDataSource.KCISA, List.of(sameSource)))
+			.isEmpty();
+	}
+
+	@Test
+	void 같은_출처의_근거가_모두_제거될_레코드면_합친다() {
+		Place renamed = place("남이섬", HERE, PetDataSource.KCISA);
+		SourceRecordId oldRecord = renamed.petPolicies().get(0).sourceRecordId();
+
+		assertThat(matcher.findSamePlace(new PlaceName("남이섬"), HERE, PetDataSource.KCISA, Set.of(oldRecord),
+				List.of(renamed)))
+			.containsSame(renamed);
+	}
+
+	@Test
+	void 제거되지_않을_같은_출처_근거가_하나라도_있으면_합치지_않는다() {
+		SourceRecordId retiring = new SourceRecordId("남이섬|old");
+		Place mixed = Place.register(new PlaceName("남이섬"), PlaceCategory.TOURIST_SPOT, null, HERE, false,
+				List.of(evidence(PetDataSource.KCISA, retiring), evidence(PetDataSource.KCISA,
+						new SourceRecordId("남이섬노래박물관|addr"))));
+		Place other = place("남이섬노래박물관", HERE, PetDataSource.KCISA);
+
+		assertThat(matcher.findSamePlace(new PlaceName("남이섬"), HERE, PetDataSource.KCISA, Set.of(retiring),
+				List.of(mixed, other)))
+			.isEmpty();
+	}
+
+	@Test
+	void 주어진_순서에서_처음_맞는_후보를_고른다() {
+		Place sameSourceFirst = place("남이섬", HERE, PetDataSource.KCISA);
+		Place notMatching = place("냥냥카페", HERE, PetDataSource.KTO);
+		Place first = place("남이섬", north(10), PetDataSource.KTO);
+		Place second = place("남이섬 선착장", north(20), PetDataSource.KTO);
+
+		assertThat(matcher.findSamePlace(new PlaceName("남이섬"), HERE, PetDataSource.KCISA,
+				List.of(sameSourceFirst, notMatching, first, second)))
+			.containsSame(first);
+		assertThat(matcher.findSamePlace(new PlaceName("남이섬"), HERE, PetDataSource.KCISA, List.of(second, first)))
+			.containsSame(second);
+	}
+
+	@Test
+	void 후보_반경은_판정_거리에_거리_모델_차이_여유를_더한다() {
+		// 구면(판정)과 WGS84 타원체(후보 조회) 거리 차이는 최대 약 0.56%라 1% 여유를 둔다
+		assertThat(matcher.candidateRadius()).isEqualTo(new SearchRadius(101));
+		assertThat((double) matcher.candidateRadius().meters())
+			.isGreaterThanOrEqualTo(PlaceMatcher.MAX_DISTANCE_METERS * 1.0056);
+	}
+
+	@Test
+	void 후보_반경_안이어도_같은_장소_판정은_구면_100m로_한다() {
+		Location boundary = new Location(37.0, 127.001125);
+		Location justOutside = new Location(37.0, 127.00113);
+		Location origin = new Location(37.0, 127.0);
+		assertThat(origin.distanceMetersTo(boundary)).isLessThanOrEqualTo(PlaceMatcher.MAX_DISTANCE_METERS);
+		assertThat(origin.distanceMetersTo(justOutside)).isGreaterThan(PlaceMatcher.MAX_DISTANCE_METERS)
+			.isLessThan(matcher.candidateRadius().meters());
+
+		assertThat(matcher.isSamePlace(new PlaceName("남이섬"), origin, new PlaceName("남이섬"), boundary)).isTrue();
+		assertThat(matcher.isSamePlace(new PlaceName("남이섬"), origin, new PlaceName("남이섬"), justOutside)).isFalse();
+	}
+
+	@Test
+	void 맞는_후보가_없으면_비어_있다() {
+		assertThat(matcher.findSamePlace(new PlaceName("남이섬"), HERE, PetDataSource.KCISA,
+				List.of(place("냥냥카페", HERE, PetDataSource.KTO), place("남이섬", north(500), PetDataSource.KTO))))
+			.isEmpty();
+		assertThat(matcher.findSamePlace(new PlaceName("남이섬"), HERE, PetDataSource.KCISA, List.of())).isEmpty();
+	}
+
+	private static PetPolicyEvidence evidence(PetDataSource source, SourceRecordId recordId) {
+		return PetPolicyEvidence.of(source, recordId, Set.of(PetType.DOG), AccompanyScope.ALL_AREAS, null, null, null,
+				LocalDate.of(2024, 1, 1));
+	}
+
+	private static Place place(String name, Location location, PetDataSource source) {
+		return Place.register(new PlaceName(name), PlaceCategory.TOURIST_SPOT, null, location, false,
+				List.of(PetPolicyEvidence.of(source, new SourceRecordId(name + location), Set.of(PetType.DOG),
+						AccompanyScope.ALL_AREAS, null, null, null, LocalDate.of(2024, 1, 1))));
 	}
 
 }

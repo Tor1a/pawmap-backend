@@ -2,6 +2,7 @@ package com.pawmap.place.domain;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 public interface PlaceRepository {
 
@@ -23,5 +24,20 @@ public interface PlaceRepository {
 	 * {@link #findNearby}와 같되, 해당 반려동물을 허용하는 장소만 조회한다.
 	 */
 	List<Place> findNearbyAllowing(Location center, SearchRadius radius, PetType petType);
+
+	/**
+	 * 출처 레코드의 근거를 가진 장소를 찾는다. 같은 출처 레코드의 근거는 하나뿐이므로 장소도 많아야 하나다.
+	 */
+	Optional<Place> findBySourceRecord(PetDataSource source, SourceRecordId sourceRecordId);
+
+	/**
+	 * 출처의 근거가 가리키는 원본 레코드 ID 를 모두 읽는다. 원본에서 사라진 레코드를 찾는 데 쓴다.
+	 */
+	Set<String> findSourceRecordIds(PetDataSource source);
+
+	/**
+	 * 저장된 장소의 전체 수.
+	 */
+	long count();
 
 }
