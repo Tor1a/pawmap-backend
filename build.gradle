@@ -23,6 +23,7 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-flyway'
 	implementation 'org.flywaydb:flyway-database-postgresql'
 	implementation 'org.springframework.boot:spring-boot-starter-validation'
+	implementation 'org.springframework.boot:spring-boot-starter-restclient'
 	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
 	developmentOnly 'org.springframework.boot:spring-boot-docker-compose'
 	runtimeOnly 'org.postgresql:postgresql'
@@ -38,4 +39,7 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+	// 개발자 셸에 실제 키가 있어도 테스트가 실제 API를 호출하지 않게 한다
+	systemProperty 'pawmap.kcisa.service-key', ''
+	systemProperty 'pawmap.kcisa.import.enabled', 'false'
 }
