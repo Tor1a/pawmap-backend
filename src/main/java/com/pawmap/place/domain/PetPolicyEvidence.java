@@ -128,6 +128,13 @@ public class PetPolicyEvidence {
 	}
 
 	/**
+	 * 이 출처에서 온 근거인지.
+	 */
+	boolean isFrom(PetDataSource source) {
+		return this.source == source;
+	}
+
+	/**
 	 * 같은 출처 레코드의 새 내용으로 바꾼다. 행을 지우고 새로 넣으면 (source, source_record_id) 유니크 제약과 충돌하므로
 	 * 기존 엔티티를 고친다.
 	 */
