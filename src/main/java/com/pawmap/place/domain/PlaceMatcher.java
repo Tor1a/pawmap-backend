@@ -1,7 +1,11 @@
 package com.pawmap.place.domain;
 
 import java.text.Normalizer;
+import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -18,10 +22,64 @@ public final class PlaceMatcher {
 	static final int MIN_CONTAINED_NAME_LENGTH = 2;
 
 	/**
+	 * 후보 반경에 더하는 여유 비율. 판정은 구면(하버사인, 평균 반지름) 거리로 하지만 후보 조회(PostGIS geography)는 WGS84
+	 * 타원체 거리로 잰다. 짧은 거리에서 두 모델의 차이는 위치·방향에 따라 최대 약 0.56%다(타원체 곡률 반지름 약 6,335~6,400km
+	 * 대 평균 반지름 6,371km). 예: (37.0, 127.0)–(37.0, 127.001125)는 구면 약 99.90m, 타원체 약 100.14m. 1% 여유를 두면
+	 * 구면으로 100m 이내인 장소는 모두 후보에 든다.
+	 */
+	static final double CANDIDATE_MARGIN_RATIO = 1.01;
+
+	/**
+	 * 같은 장소 후보를 찾는 반경. 판정 거리({@link #MAX_DISTANCE_METERS})에 거리 모델 차이 여유({@link #CANDIDATE_MARGIN_RATIO})를
+	 * 더해 올림한다. 후보가 조금 더 넓어도 판정은 {@link #isSamePlace} 가 구면 100m 로 한다.
+	 */
+	private static final SearchRadius CANDIDATE_RADIUS = new SearchRadius(
+			(int) Math.ceil(MAX_DISTANCE_METERS * CANDIDATE_MARGIN_RATIO));
+
+	/**
 	 * 문자(한글·영문 등)와 숫자만 남긴다. 공백, 괄호, 가운뎃점(·•), 하이픈 등 기호는 모두 지운다. 한글 가운뎃점으로 흔히 쓰는
 	 * 'ㆍ'(U+318D, 아래아)는 유니코드상 문자라서 따로 지운다. NFKC 가 이를 U+119E 로 바꾸므로 둘 다 지운다.
 	 */
 	private static final Pattern REMOVED = Pattern.compile("[^\\p{L}\\p{N}]|[\\u119E\\u318D]");
+
+	/**
+	 * 후보 중 같은 장소를 찾는다. 이미 같은 출처의 근거가 있는 후보는 이름이 같아도 건너뛴다: 같은 출처 안의 서로 다른
+	 * 레코드는 다른 장소다 (예: 남이섬 ↔ 남이섬노래박물관).
+	 * @param source 들어오는 레코드의 출처
+	 * @param nearestFirst 가까운 순으로 정렬한 후보
+	 * @return 순서대로 보아 처음 맞는 후보
+	 */
+	public Optional<Place> findSamePlace(PlaceName name, Location location, PetDataSource source,
+			List<Place> nearestFirst) {
+		return findSamePlace(name, location, source, Set.of(), nearestFirst);
+	}
+
+	/**
+	 * 후보 중 같은 장소를 찾는다. 같은 출처의 근거가 있는 후보는 건너뛰되, 그 근거가 모두 {@code retiring} 에 있으면
+	 * 건너뛰지 않는다. 이름·주소가 바뀌어 원본에서 사라진 옛 레코드의 장소는 이번 가져오기가 끝나면 이 출처의 근거가 남지
+	 * 않으므로, 새 레코드를 그 장소에 합쳐 장소를 이어 간다. 사라지지 않는 같은 출처 근거가 하나라도 있으면 다른 장소다
+	 * (예: 남이섬 ↔ 남이섬노래박물관).
+	 * @param source 들어오는 레코드의 출처
+	 * @param retiring 이번 가져오기에서 제거될 이 출처의 레코드. 제거하지 않을 때는 비어 있다
+	 * @param nearestFirst 가까운 순으로 정렬한 후보
+	 * @return 순서대로 보아 처음 맞는 후보
+	 */
+	public Optional<Place> findSamePlace(PlaceName name, Location location, PetDataSource source,
+			Set<SourceRecordId> retiring, List<Place> nearestFirst) {
+		Objects.requireNonNull(source, "source");
+		Objects.requireNonNull(retiring, "retiring");
+		return nearestFirst.stream()
+			.filter(candidate -> !candidate.hasEvidenceFromExcept(source, retiring))
+			.filter(candidate -> isSamePlace(name, location, candidate.name(), candidate.location()))
+			.findFirst();
+	}
+
+	/**
+	 * 같은 장소 후보를 찾을 반경. 이 반경 안의 장소를 가까운 순으로 {@link #findSamePlace} 에 넘긴다.
+	 */
+	public SearchRadius candidateRadius() {
+		return CANDIDATE_RADIUS;
+	}
 
 	public boolean isSamePlace(PlaceName name, Location location, PlaceName otherName, Location otherLocation) {
 		return namesOverlap(name, otherName) && location.distanceMetersTo(otherLocation) <= MAX_DISTANCE_METERS;

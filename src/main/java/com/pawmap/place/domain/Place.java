@@ -153,6 +153,25 @@ public class Place {
 		return evidences.size() == 1 && hasEvidence(source, sourceRecordId);
 	}
 
+	/**
+	 * 이 출처의 근거가 하나라도 있는지.
+	 */
+	public boolean hasEvidenceFrom(PetDataSource source) {
+		return hasEvidenceFromExcept(source, Set.of());
+	}
+
+	/**
+	 * 주어진 레코드를 빼고도 이 출처의 근거가 남는지. 예를 들어 이번 가져오기에서 지워질 레코드를 빼면, 가져오기가 끝난
+	 * 뒤에도 이 출처의 근거가 남는지 알 수 있다.
+	 * @param excludedRecordIds 세지 않을 이 출처의 레코드
+	 */
+	public boolean hasEvidenceFromExcept(PetDataSource source, Set<SourceRecordId> excludedRecordIds) {
+		Objects.requireNonNull(source, "source");
+		Objects.requireNonNull(excludedRecordIds, "excludedRecordIds");
+		return evidences.stream()
+			.anyMatch(e -> e.isFrom(source) && !excludedRecordIds.contains(e.sourceRecordId()));
+	}
+
 	private Optional<PetPolicyEvidence> findEvidence(PetDataSource source, SourceRecordId sourceRecordId) {
 		Objects.requireNonNull(source, "source");
 		Objects.requireNonNull(sourceRecordId, "sourceRecordId");

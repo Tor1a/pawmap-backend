@@ -4,15 +4,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import com.pawmap.place.domain.Location;
+import com.pawmap.place.domain.PetDataSource;
 import com.pawmap.place.domain.PetType;
 import com.pawmap.place.domain.Place;
 import com.pawmap.place.domain.PlaceId;
 import com.pawmap.place.domain.PlaceRepository;
 import com.pawmap.place.domain.SearchRadius;
+import com.pawmap.place.domain.SourceRecordId;
 
 import org.springframework.stereotype.Repository;
 
@@ -49,6 +52,21 @@ class JpaPlaceRepository implements PlaceRepository {
 	public List<Place> findNearbyAllowing(Location center, SearchRadius radius, PetType petType) {
 		return loadInOrder(
 				jpaRepository.findIdsWithinAllowing(center.lat(), center.lng(), radius.meters(), petType.name()));
+	}
+
+	@Override
+	public Optional<Place> findBySourceRecord(PetDataSource source, SourceRecordId sourceRecordId) {
+		return jpaRepository.findBySourceRecord(source, sourceRecordId.value());
+	}
+
+	@Override
+	public Set<String> findSourceRecordIds(PetDataSource source) {
+		return jpaRepository.findSourceRecordIds(source.name());
+	}
+
+	@Override
+	public long count() {
+		return jpaRepository.count();
 	}
 
 	/**

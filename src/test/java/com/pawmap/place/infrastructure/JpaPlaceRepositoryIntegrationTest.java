@@ -246,6 +246,44 @@ class JpaPlaceRepositoryIntegrationTest {
 		assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM place_pet_evidence_pet", Integer.class)).isZero();
 	}
 
+	@Test
+	void 출처_레코드로_장소를_찾는다() {
+		Place saved = placeRepository.save(Place.register(new PlaceName("카페"), PlaceCategory.CAFE, null, CENTER, false,
+				List.of(PlaceFixtures.evidence(PetDataSource.KCISA, "찾는 레코드", PetType.DOG))));
+		flushAndClear();
+
+		Place found = placeRepository.findBySourceRecord(PetDataSource.KCISA, new SourceRecordId("찾는 레코드"))
+			.orElseThrow();
+
+		assertThat(found.id()).isEqualTo(saved.id());
+		assertThat(placeRepository.findBySourceRecord(PetDataSource.KTO, new SourceRecordId("찾는 레코드"))).isEmpty();
+		assertThat(placeRepository.findBySourceRecord(PetDataSource.KCISA, new SourceRecordId("다른 레코드")))
+			.isEmpty();
+	}
+
+	@Test
+	void 출처의_원본_레코드_ID를_모두_읽는다() {
+		placeRepository.save(Place.register(new PlaceName("A"), PlaceCategory.CAFE, null, CENTER, false,
+				List.of(PlaceFixtures.evidence(PetDataSource.KCISA, "k1", PetType.DOG),
+						PlaceFixtures.evidence(PetDataSource.KTO, "t1", PetType.DOG))));
+		placeRepository.save(Place.register(new PlaceName("B"), PlaceCategory.CAFE, null, CENTER, false,
+				List.of(PlaceFixtures.evidence(PetDataSource.KCISA, "k2", PetType.DOG))));
+		flushAndClear();
+
+		assertThat(placeRepository.findSourceRecordIds(PetDataSource.KCISA)).containsExactlyInAnyOrder("k1", "k2");
+		assertThat(placeRepository.findSourceRecordIds(PetDataSource.KTO)).containsExactly("t1");
+	}
+
+	@Test
+	void 장소_수를_센다() {
+		long before = placeRepository.count();
+		save("A", 37.5670, 126.9780, PetType.DOG);
+		save("B", 37.5671, 126.9780, PetType.DOG);
+		flushAndClear();
+
+		assertThat(placeRepository.count()).isEqualTo(before + 2);
+	}
+
 	private Place save(String name, double lat, double lng, PetType... pets) {
 		return placeRepository.save(PlaceFixtures.place(name, null, new Location(lat, lng), pets));
 	}

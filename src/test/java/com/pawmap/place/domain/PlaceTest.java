@@ -226,4 +226,29 @@ class PlaceTest {
 				AccompanyScope.UNKNOWN, null, null, null, verifiedOn);
 	}
 
+	@Test
+	void 출처별_근거_유무를_안다() {
+		Place place = register(evidence(PetDataSource.KTO, KTO_ID.value(), PetType.DOG));
+
+		assertThat(place.hasEvidenceFrom(PetDataSource.KTO)).isTrue();
+		assertThat(place.hasEvidenceFrom(PetDataSource.KCISA)).isFalse();
+	}
+
+	@Test
+	void 주어진_레코드를_빼고도_출처의_근거가_남는지_안다() {
+		Place place = register(evidence(PetDataSource.KCISA, "a", PetType.DOG),
+				evidence(PetDataSource.KCISA, "b", PetType.DOG), evidence(PetDataSource.KTO, "c", PetType.DOG));
+
+		assertThat(place.hasEvidenceFromExcept(PetDataSource.KCISA, Set.of())).isTrue();
+		assertThat(place.hasEvidenceFromExcept(PetDataSource.KCISA, Set.of(new SourceRecordId("a")))).isTrue();
+		assertThat(place.hasEvidenceFromExcept(PetDataSource.KCISA,
+				Set.of(new SourceRecordId("a"), new SourceRecordId("b"))))
+			.isFalse();
+		// 다른 출처의 같은 레코드 ID 는 빼지 않는다
+		assertThat(place.hasEvidenceFromExcept(PetDataSource.KTO,
+				Set.of(new SourceRecordId("a"), new SourceRecordId("b"))))
+			.isTrue();
+		assertThat(place.hasEvidenceFromExcept(PetDataSource.KTO, Set.of(new SourceRecordId("c")))).isFalse();
+	}
+
 }
