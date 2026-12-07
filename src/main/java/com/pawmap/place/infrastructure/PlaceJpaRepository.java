@@ -1,7 +1,10 @@
 package com.pawmap.place.infrastructure;
 
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 
+import com.pawmap.place.domain.PetDataSource;
 import com.pawmap.place.domain.Place;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -46,5 +49,11 @@ interface PlaceJpaRepository extends JpaRepository<Place, Long> {
 			WHERE cast(sql('(? = ANY(?))', p.id, :ids) as Boolean) = true
 			""")
 	List<Place> findAllWithPetsAndPoliciesByIdIn(@Param("ids") Long[] ids);
+
+	@Query("SELECT p FROM Place p JOIN p.evidences e WHERE e.source = :source AND e.sourceRecordId.value = :id")
+	Optional<Place> findBySourceRecord(@Param("source") PetDataSource source, @Param("id") String sourceRecordId);
+
+	@Query(value = "SELECT source_record_id FROM place_pet_evidence WHERE source = :source", nativeQuery = true)
+	Set<String> findSourceRecordIds(@Param("source") String source);
 
 }
