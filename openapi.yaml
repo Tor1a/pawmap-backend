@@ -31,6 +31,20 @@ paths:
               schema: { $ref: '#/components/schemas/Place' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /api/locations/search:
+    get:
+      summary: 지명·장소 후보 검색 (자동완성)
+      parameters:
+        - { name: q, in: query, required: true, description: 앞뒤 공백 제거 후 1~50자, schema: { type: string, minLength: 1, maxLength: 50 } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/LocationCandidate' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
 components:
   responses:
     BadRequest:
@@ -40,6 +54,16 @@ components:
           schema: { $ref: '#/components/schemas/ProblemDetail' }
     NotFound:
       description: Not Found
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetail' }
+    BadGateway:
+      description: 외부 지명 검색 서비스 호출에 모두 실패
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetail' }
+    ServiceUnavailable:
+      description: 지명 검색이 설정되지 않음 (API 키 없음)
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ProblemDetail' }
@@ -76,6 +100,15 @@ components:
         conditions: { type: string, description: 제한·주의 사항 (원문에서 앞뒤 공백 제거) }
         extraFee: { type: string, description: 추가 요금 (원문에서 앞뒤 공백 제거) }
         verifiedOn: { type: string, format: date, description: 출처가 이 정보를 작성·수정한 날짜 }
+    LocationCandidate:
+      type: object
+      required: [kind, name, lat, lng]
+      properties:
+        kind: { type: string, enum: [REGION, PLACE], description: 'REGION: 행정구역·주소, PLACE: 장소·역·명소' }
+        name: { type: string }
+        address: { type: string, description: 'PLACE만. 도로명 주소 우선, 없으면 지번 주소. 없으면 키 생략' }
+        lat: { type: number }
+        lng: { type: number }
     ProblemDetail:
       description: RFC 9457 Problem Details
       type: object
