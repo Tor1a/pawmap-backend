@@ -42,4 +42,5 @@ tasks.named('test') {
 	// 개발자 셸에 실제 키가 있어도 테스트가 실제 API를 호출하지 않게 한다
 	systemProperty 'pawmap.kcisa.service-key', ''
 	systemProperty 'pawmap.kcisa.import.enabled', 'false'
+	systemProperty 'pawmap.kakao.rest-api-key', ''
 }
