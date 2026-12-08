@@ -1,0 +1,21 @@
+package com.pawmap.geocoding.application;
+
+import com.pawmap.geocoding.domain.LocationCandidate;
+import com.pawmap.geocoding.domain.SearchKeyword;
+import java.util.List;
+
+/**
+ * 검색어로 위치 후보를 찾는 외부 검색기. 구현은 infrastructure에 둔다.
+ * 검색 실패 시 RuntimeException(구현은 {@link LocationSearchFailedException})을 던진다.
+ */
+public interface LocationSearcher {
+
+	/** 설정(인증키 등)이 갖춰져 검색할 수 있는지. */
+	boolean isAvailable();
+
+	/** 동네(주소) 후보를 찾는다. */
+	List<LocationCandidate> searchRegions(SearchKeyword keyword, int size);
+
+	/** 장소(키워드) 후보를 찾는다. */
+	List<LocationCandidate> searchPlaces(SearchKeyword keyword, int size);
+}
