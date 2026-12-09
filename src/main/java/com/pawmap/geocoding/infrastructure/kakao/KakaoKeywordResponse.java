@@ -12,7 +12,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 record KakaoKeywordResponse(List<Document> documents) {
 
 	@JsonIgnoreProperties(ignoreUnknown = true)
-	record Document(@JsonProperty("place_name") String placeName,
+	record Document(String id, @JsonProperty("place_name") String placeName,
 			@JsonProperty("road_address_name") String roadAddressName,
 			@JsonProperty("address_name") String addressName, String x, String y) {
 	}
