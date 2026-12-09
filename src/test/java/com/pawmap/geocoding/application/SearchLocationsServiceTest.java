@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.pawmap.geocoding.domain.Coordinates;
 import com.pawmap.geocoding.domain.LocationCandidate;
+import com.pawmap.geocoding.domain.NearbyPlace;
 import com.pawmap.geocoding.domain.SearchKeyword;
 import java.util.ArrayList;
 import java.util.List;
@@ -116,6 +117,12 @@ class SearchLocationsServiceTest {
 				throw placesFailure;
 			}
 			return places;
+		}
+
+		@Override
+		public List<NearbyPlace> searchPlacesNear(SearchKeyword keyword, Coordinates center, int radiusMeters,
+				int size) {
+			throw new UnsupportedOperationException();
 		}
 
 	}

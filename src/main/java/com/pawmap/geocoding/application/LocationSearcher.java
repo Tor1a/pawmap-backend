@@ -1,6 +1,8 @@
 package com.pawmap.geocoding.application;
 
+import com.pawmap.geocoding.domain.Coordinates;
 import com.pawmap.geocoding.domain.LocationCandidate;
+import com.pawmap.geocoding.domain.NearbyPlace;
 import com.pawmap.geocoding.domain.SearchKeyword;
 import java.util.List;
 
@@ -18,4 +20,7 @@ public interface LocationSearcher {
 
 	/** 장소(키워드) 후보를 찾는다. */
 	List<LocationCandidate> searchPlaces(SearchKeyword keyword, int size);
+
+	/** 중심 좌표 반경(미터) 안에서 검색어에 맞는 장소를 가까운 순으로 찾는다. */
+	List<NearbyPlace> searchPlacesNear(SearchKeyword keyword, Coordinates center, int radiusMeters, int size);
 }
