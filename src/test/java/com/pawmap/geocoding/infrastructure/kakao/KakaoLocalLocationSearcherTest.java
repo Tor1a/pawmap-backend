@@ -16,6 +16,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
@@ -27,6 +29,7 @@ import org.springframework.web.client.RestClient;
 import com.pawmap.geocoding.application.LocationSearchFailedException;
 import com.pawmap.geocoding.domain.Coordinates;
 import com.pawmap.geocoding.domain.LocationCandidate;
+import com.pawmap.geocoding.domain.NearbyPlace;
 import com.pawmap.geocoding.domain.SearchKeyword;
 
 class KakaoLocalLocationSearcherTest {
@@ -188,18 +191,265 @@ class KakaoLocalLocationSearcherTest {
 	}
 
 	@Test
-	void 본문이_없으면_빈_목록() {
+	void 본문이_없으면_장애로_본_Failed() {
 		server.expect(requestTo(startsWith(BASE))).andRespond(withSuccess());
+
+		assertThatThrownBy(() -> searcher(KEY).searchPlaces(keyword("가"), 10))
+			.isInstanceOf(LocationSearchFailedException.class)
+			.satisfies(e -> assertThat(((LocationSearchFailedException) e).serviceUnavailable()).isTrue());
+	}
+
+	@Test
+	void documents가_null이면_장애로_본_Failed() {
+		server.expect(requestTo(startsWith(BASE)))
+			.andRespond(withSuccess("{\"documents\":null}", MediaType.APPLICATION_JSON));
+
+		assertThatThrownBy(() -> searcher(KEY).searchRegions(keyword("가"), 5))
+			.isInstanceOf(LocationSearchFailedException.class)
+			.satisfies(e -> assertThat(((LocationSearchFailedException) e).serviceUnavailable()).isTrue());
+	}
+
+	@Test
+	void documents가_빈_배열이면_빈_목록() {
+		server.expect(requestTo(startsWith(BASE)))
+			.andRespond(withSuccess("{\"documents\":[]}", MediaType.APPLICATION_JSON));
+
+		assertThat(searcher(KEY).searchRegions(keyword("가"), 5)).isNotNull().isEmpty();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "[{}]", "[null]", "[{\"address_name\":\"명동\",\"x\":\"\",\"y\":\"37.0\"}]" })
+	void 주소_documents가_있는데_하나도_변환하지_못하면_장애로_본_Failed(String documents) {
+		server.expect(requestTo(startsWith(BASE)))
+			.andRespond(withSuccess("{\"documents\":" + documents + "}", MediaType.APPLICATION_JSON));
+
+		assertThatThrownBy(() -> searcher(KEY).searchRegions(keyword("가"), 5))
+			.isInstanceOf(LocationSearchFailedException.class)
+			.hasMessageNotContaining(KEY)
+			.satisfies(e -> assertThat(((LocationSearchFailedException) e).serviceUnavailable()).isTrue());
+	}
+
+	@Test
+	void 주소_documents에_올바른_문서와_깨진_문서가_섞이면_올바른_것만_돌려준다() {
+		server.expect(requestTo(startsWith(BASE)))
+			.andRespond(withSuccess("""
+					{"documents":[{}, null, {"address_name":"서울 중구 명동","x":"126.9826","y":"37.5636"}]}
+					""", MediaType.APPLICATION_JSON));
+
+		assertThat(searcher(KEY).searchRegions(keyword("가"), 5))
+			.containsExactly(LocationCandidate.region("서울 중구 명동", new Coordinates(37.5636, 126.9826)));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "[{}]", "[null]", "[{\"place_name\":\"A\",\"x\":\"127.0\",\"y\":\"abc\"}]" })
+	void 키워드_documents가_있는데_하나도_변환하지_못하면_장애로_본_Failed(String documents) {
+		server.expect(requestTo(startsWith(BASE)))
+			.andRespond(withSuccess("{\"documents\":" + documents + "}", MediaType.APPLICATION_JSON));
+
+		assertThatThrownBy(() -> searcher(KEY).searchPlaces(keyword("가"), 10))
+			.isInstanceOf(LocationSearchFailedException.class)
+			.satisfies(e -> assertThat(((LocationSearchFailedException) e).serviceUnavailable()).isTrue());
+	}
+
+	@Test
+	void 키워드_documents가_빈_배열이면_빈_목록() {
+		server.expect(requestTo(startsWith(BASE)))
+			.andRespond(withSuccess("{\"documents\":[]}", MediaType.APPLICATION_JSON));
 
 		assertThat(searcher(KEY).searchPlaces(keyword("가"), 10)).isNotNull().isEmpty();
 	}
 
+	@ParameterizedTest
+	@ValueSource(strings = { "[{}]", "[null]", "[{\"id\":\"abc\",\"place_name\":\"A\",\"x\":\"127.0\",\"y\":\"37.0\"}]" })
+	void 주변_장소_documents가_있는데_하나도_변환하지_못하면_장애로_본_Failed(String documents) {
+		server.expect(requestTo(startsWith(BASE)))
+			.andRespond(withSuccess("{\"documents\":" + documents + "}", MediaType.APPLICATION_JSON));
+
+		assertThatThrownBy(() -> searchNear(searcher(KEY)))
+			.isInstanceOf(LocationSearchFailedException.class)
+			.satisfies(e -> assertThat(((LocationSearchFailedException) e).serviceUnavailable()).isTrue());
+	}
+
 	@Test
-	void documents가_null이면_빈_목록() {
+	void 주변_장소_검색은_좌표_반경_거리순_파라미터를_맞춰_보낸다() {
+		server.expect(requestTo(startsWith(BASE + "/v2/local/search/keyword.json")))
+			.andExpect(queryParam("query", "a&b 카페"))
+			.andExpect(queryParam("x", "126.9873"))
+			.andExpect(queryParam("y", "37.5633"))
+			.andExpect(queryParam("radius", "200"))
+			.andExpect(queryParam("sort", "distance"))
+			.andExpect(queryParam("size", "15"))
+			.andExpect(header("Authorization", "KakaoAK " + KEY))
+			.andRespond(withSuccess("{\"documents\":[]}", MediaType.APPLICATION_JSON));
+
+		searcher(KEY).searchPlacesNear(keyword("a&b 카페"), new Coordinates(37.5633, 126.9873), 200, 15);
+
+		server.verify();
+	}
+
+	@Test
+	void 주변_장소_결과를_순서대로_id와_함께_바꾼다() {
+		server.expect(requestTo(startsWith(BASE)))
+			.andRespond(withSuccess("""
+					{"documents":[
+					 {"id":"111","place_name":"가까운 카페","x":"127.0","y":"37.0"},
+					 {"id":"222","place_name":"먼 카페","x":"127.1","y":"37.1"}
+					]}
+					""", MediaType.APPLICATION_JSON));
+
+		List<NearbyPlace> result = searcher(KEY).searchPlacesNear(keyword("카페"), new Coordinates(37.0, 127.0), 200,
+				15);
+
+		assertThat(result).containsExactly(new NearbyPlace("111", "가까운 카페", new Coordinates(37.0, 127.0)),
+				new NearbyPlace("222", "먼 카페", new Coordinates(37.1, 127.1)));
+	}
+
+	@Test
+	void 주변_장소에서_id_이름_좌표가_잘못된_문서는_건너뛴다() {
+		server.expect(requestTo(startsWith(BASE)))
+			.andRespond(withSuccess("""
+					{"documents":[
+					 null,
+					 {"place_name":"id없음","x":"127.0","y":"37.0"},
+					 {"id":"abc","place_name":"숫자아님","x":"127.0","y":"37.0"},
+					 {"id":"1","place_name":"","x":"127.0","y":"37.0"},
+					 {"id":"2","place_name":"좌표없음","x":"","y":"37.0"},
+					 {"id":"3","place_name":"좌표범위","x":"127.0","y":"999"},
+					 {"id":"4","place_name":"정상","x":"127.0","y":"37.0"}
+					]}
+					""", MediaType.APPLICATION_JSON));
+
+		List<NearbyPlace> result = searcher(KEY).searchPlacesNear(keyword("가"), new Coordinates(37.0, 127.0), 200,
+				15);
+
+		assertThat(result).containsExactly(new NearbyPlace("4", "정상", new Coordinates(37.0, 127.0)));
+	}
+
+	@Test
+	void 주변_장소_검색이_실패하면_Failed이고_본문과_키를_노출하지_않는다() {
+		server.expect(requestTo(startsWith(BASE)))
+			.andRespond(withStatus(HttpStatus.BAD_REQUEST).body("leak-body-" + KEY));
+
+		assertThatThrownBy(
+				() -> searcher(KEY).searchPlacesNear(keyword("가"), new Coordinates(37.0, 127.0), 200, 15))
+			.isInstanceOf(LocationSearchFailedException.class)
+			.hasMessageNotContaining(KEY)
+			.hasMessageNotContaining("leak-body")
+			.hasNoCause();
+	}
+
+	@Test
+	void 주변_장소_연결_실패면_Failed() {
+		server.expect(requestTo(startsWith(BASE))).andRespond(withException(new IOException("connect " + KEY)));
+
+		assertThatThrownBy(
+				() -> searcher(KEY).searchPlacesNear(keyword("가"), new Coordinates(37.0, 127.0), 200, 15))
+			.isInstanceOf(LocationSearchFailedException.class)
+			.hasMessageNotContaining(KEY)
+			.hasNoCause();
+	}
+
+	@Test
+	void 주변_장소_본문이_없으면_장애로_본_Failed이고_키를_노출하지_않는다() {
+		server.expect(requestTo(startsWith(BASE))).andRespond(withSuccess());
+
+		assertThatThrownBy(() -> searchNear(searcher(KEY)))
+			.isInstanceOf(LocationSearchFailedException.class)
+			.hasMessageNotContaining(KEY)
+			.hasNoCause()
+			.satisfies(e -> assertThat(((LocationSearchFailedException) e).serviceUnavailable()).isTrue());
+	}
+
+	@Test
+	void 주변_장소_본문이_빈_객체면_장애로_본_Failed() {
+		server.expect(requestTo(startsWith(BASE))).andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+
+		assertThatThrownBy(() -> searchNear(searcher(KEY)))
+			.isInstanceOf(LocationSearchFailedException.class)
+			.satisfies(e -> assertThat(((LocationSearchFailedException) e).serviceUnavailable()).isTrue());
+	}
+
+	@Test
+	void 주변_장소_documents가_null이면_장애로_본_Failed() {
 		server.expect(requestTo(startsWith(BASE)))
 			.andRespond(withSuccess("{\"documents\":null}", MediaType.APPLICATION_JSON));
 
-		assertThat(searcher(KEY).searchRegions(keyword("가"), 5)).isNotNull().isEmpty();
+		assertThatThrownBy(() -> searchNear(searcher(KEY)))
+			.isInstanceOf(LocationSearchFailedException.class)
+			.satisfies(e -> assertThat(((LocationSearchFailedException) e).serviceUnavailable()).isTrue());
+	}
+
+	@Test
+	void 주변_장소_documents가_빈_배열이면_빈_목록() {
+		server.expect(requestTo(startsWith(BASE)))
+			.andRespond(withSuccess("{\"documents\":[]}", MediaType.APPLICATION_JSON));
+
+		assertThat(searchNear(searcher(KEY))).isNotNull().isEmpty();
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = { 500, 502, 503, 401, 403, 429 })
+	void 주변_장소_서버오류_인증오류_할당량초과는_장애다(int status) {
+		server.expect(requestTo(startsWith(BASE)))
+			.andRespond(withStatus(HttpStatus.valueOf(status)).body("leak-body-" + KEY));
+
+		assertThatThrownBy(() -> searchNear(searcher(KEY)))
+			.isInstanceOf(LocationSearchFailedException.class)
+			.hasMessageNotContaining(KEY)
+			.hasMessageNotContaining("leak-body")
+			.hasNoCause()
+			.satisfies(e -> assertThat(((LocationSearchFailedException) e).serviceUnavailable()).isTrue());
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = { 400, 404 })
+	void 주변_장소_그_밖의_4xx는_장애가_아니다(int status) {
+		server.expect(requestTo(startsWith(BASE))).andRespond(withStatus(HttpStatus.valueOf(status)));
+
+		assertThatThrownBy(() -> searchNear(searcher(KEY)))
+			.isInstanceOf(LocationSearchFailedException.class)
+			.satisfies(e -> assertThat(((LocationSearchFailedException) e).serviceUnavailable()).isFalse());
+	}
+
+	@Test
+	void 주변_장소_연결_실패는_장애다() {
+		server.expect(requestTo(startsWith(BASE))).andRespond(withException(new IOException("connect " + KEY)));
+
+		assertThatThrownBy(() -> searchNear(searcher(KEY)))
+			.isInstanceOf(LocationSearchFailedException.class)
+			.satisfies(e -> assertThat(((LocationSearchFailedException) e).serviceUnavailable()).isTrue());
+	}
+
+	@Test
+	void 주변_장소_응답_형식이_깨졌으면_장애다() {
+		server.expect(requestTo(startsWith(BASE)))
+			.andRespond(withSuccess("{not json " + KEY, MediaType.APPLICATION_JSON));
+
+		assertThatThrownBy(() -> searchNear(searcher(KEY)))
+			.isInstanceOf(LocationSearchFailedException.class)
+			.hasMessageNotContaining(KEY)
+			.hasNoCause()
+			.satisfies(e -> assertThat(((LocationSearchFailedException) e).serviceUnavailable()).isTrue());
+	}
+
+	private static List<NearbyPlace> searchNear(KakaoLocalLocationSearcher s) {
+		return s.searchPlacesNear(keyword("가"), new Coordinates(37.0, 127.0), 200, 15);
+	}
+
+	@Test
+	void 주변_장소_반경과_개수는_카카오_허용_범위여야_한다() {
+		KakaoLocalLocationSearcher s = searcher(KEY);
+		Coordinates center = new Coordinates(37.0, 127.0);
+
+		assertThatThrownBy(() -> s.searchPlacesNear(keyword("가"), center, -1, 15))
+			.isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> s.searchPlacesNear(keyword("가"), center, 20001, 15))
+			.isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> s.searchPlacesNear(keyword("가"), center, 200, 0))
+			.isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> s.searchPlacesNear(keyword("가"), center, 200, 16))
+			.isInstanceOf(IllegalArgumentException.class);
+		server.verify();
 	}
 
 	@Test

@@ -2,11 +2,14 @@ package com.pawmap.place.infrastructure;
 
 import com.pawmap.TestcontainersConfiguration;
 import com.pawmap.place.domain.AccompanyScope;
+import com.pawmap.place.domain.KakaoLinkStatus;
+import com.pawmap.place.domain.KakaoPlaceId;
 import com.pawmap.place.domain.PetDataSource;
 import com.pawmap.place.domain.PetType;
 import com.pawmap.place.domain.PlaceCategory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -21,7 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * DB 의 CHECK 제약이 도메인 규칙(enum, PlaceId, PlaceName, Address, SourceRecordId)과 일치하는지 검증한다. enum 에 값을 추가하고
+ * DB 의 CHECK 제약이 도메인 규칙(enum, PlaceId, PlaceName, Address, SourceRecordId, KakaoPlaceId, 카카오 연결 상태)과 일치하는지 검증한다. enum 에 값을 추가하고
  * 마이그레이션을 빠뜨리면 실패한다.
  */
 @SpringBootTest
@@ -190,6 +193,73 @@ class PlaceSchemaIntegrationTest {
 
 		assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM place_pet_evidence", Integer.class)).isZero();
 		assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM place_pet_evidence_pet", Integer.class)).isZero();
+	}
+
+	@Test
+	void kakao_link_status는_생략하면_UNCHECKED이고_ID와_확인_시각이_없다() {
+		Long placeId = insertPlace("CAFE");
+
+		var row = jdbcTemplate.queryForMap(
+				"SELECT kakao_link_status, kakao_place_id, kakao_checked_at FROM place WHERE id = ?", placeId);
+		assertThat(row.get("kakao_link_status")).isEqualTo(KakaoLinkStatus.UNCHECKED.name());
+		assertThat(row.get("kakao_place_id")).isNull();
+		assertThat(row.get("kakao_checked_at")).isNull();
+	}
+
+	@ParameterizedTest
+	@EnumSource
+	void 모든_KakaoLinkStatus를_올바른_조합으로_저장할_수_있다(KakaoLinkStatus status) {
+		String kakaoPlaceId = status == KakaoLinkStatus.LINKED ? "26338954" : null;
+		boolean checked = status != KakaoLinkStatus.UNCHECKED;
+
+		assertThat(insertKakaoLink(status.name(), kakaoPlaceId, checked)).isEqualTo(1);
+	}
+
+	@Test
+	void 정의되지_않은_kakao_link_status는_저장할_수_없다() {
+		assertThatThrownBy(() -> insertKakaoLink("PENDING", null, true))
+			.isInstanceOf(DataIntegrityViolationException.class)
+			.hasMessageContaining("ck_place_kakao_link_status");
+	}
+
+	@ParameterizedTest
+	@CsvSource(delimiter = '|', nullValues = "NULL",
+			value = { "LINKED|NULL|true", "NOT_FOUND|26338954|true", "UNCHECKED|26338954|false" })
+	void 카카오_장소_ID는_LINKED일_때만_있어야_한다(String status, String kakaoPlaceId, boolean checked) {
+		assertThatThrownBy(() -> insertKakaoLink(status, kakaoPlaceId, checked))
+			.isInstanceOf(DataIntegrityViolationException.class)
+			.hasMessageContaining("ck_place_kakao_place_id_linked");
+	}
+
+	@ParameterizedTest
+	@CsvSource(delimiter = '|', nullValues = "NULL",
+			value = { "UNCHECKED|NULL|true", "LINKED|26338954|false", "NOT_FOUND|NULL|false" })
+	void 확인_시각은_UNCHECKED가_아닐_때만_있어야_한다(String status, String kakaoPlaceId, boolean checked) {
+		assertThatThrownBy(() -> insertKakaoLink(status, kakaoPlaceId, checked))
+			.isInstanceOf(DataIntegrityViolationException.class)
+			.hasMessageContaining("ck_place_kakao_checked_at");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "", " ", "12a34", "-1" })
+	void 숫자가_아닌_kakao_place_id는_저장할_수_없다(String kakaoPlaceId) {
+		assertThatThrownBy(() -> insertKakaoLink("LINKED", kakaoPlaceId, true))
+			.isInstanceOf(DataIntegrityViolationException.class)
+			.hasMessageContaining("ck_place_kakao_place_id_digits");
+	}
+
+	@Test
+	void kakao_place_id는_최대_길이까지_저장할_수_있다() {
+		assertThat(insertKakaoLink("LINKED", "1".repeat(KakaoPlaceId.MAX_LENGTH), true)).isEqualTo(1);
+		assertThatThrownBy(() -> insertKakaoLink("LINKED", "1".repeat(KakaoPlaceId.MAX_LENGTH + 1), true))
+			.isInstanceOf(DataIntegrityViolationException.class);
+	}
+
+	private int insertKakaoLink(String status, String kakaoPlaceId, boolean checked) {
+		return jdbcTemplate.update("""
+				INSERT INTO place (name, category, latitude, longitude, kakao_link_status, kakao_place_id, kakao_checked_at)
+				VALUES ('장소', 'CAFE', 37.5, 127.0, ?, ?, CASE WHEN ? THEN now() END)
+				""", status, kakaoPlaceId, checked);
 	}
 
 	private Long insertEvidence(Long placeId, String source, String recordId, String scope) {
