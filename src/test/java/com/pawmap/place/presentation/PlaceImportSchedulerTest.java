@@ -2,6 +2,7 @@ package com.pawmap.place.presentation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
@@ -12,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Properties;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.support.EncodedResource;
@@ -21,6 +23,7 @@ import org.springframework.core.task.TaskExecutor;
 import org.springframework.scheduling.support.CronExpression;
 
 import com.pawmap.common.config.SchedulingConfig;
+import com.pawmap.place.application.KakaoPlaceLinkService;
 import com.pawmap.place.application.PlaceImportService;
 
 class PlaceImportSchedulerTest {
@@ -28,6 +31,7 @@ class PlaceImportSchedulerTest {
 	private final ApplicationContextRunner runner = new ApplicationContextRunner()
 		.withUserConfiguration(SchedulingConfig.class, PlaceImportScheduler.class, PlaceImportStartupListener.class)
 		.withBean(PlaceImportService.class, () -> mock(PlaceImportService.class))
+		.withBean(KakaoPlaceLinkService.class, () -> mock(KakaoPlaceLinkService.class))
 		.withBean("applicationTaskExecutor", TaskExecutor.class, SyncTaskExecutor::new)
 		.withPropertyValues("pawmap.kcisa.import.enabled=true", "pawmap.kcisa.import.cron=0 0 4 * * MON");
 
@@ -48,27 +52,56 @@ class PlaceImportSchedulerTest {
 	}
 
 	@Test
-	void 스케줄러는_KCISA를_SCHEDULED로_가져온다() {
+	void 스케줄러는_KCISA를_SCHEDULED로_가져온_뒤_카카오_장소를_연결한다() {
 		runner.run(context -> {
+			PlaceImportService importService = context.getBean(PlaceImportService.class);
+			KakaoPlaceLinkService linkService = context.getBean(KakaoPlaceLinkService.class);
+
 			context.getBean(PlaceImportScheduler.class).importKcisa();
-			verify(context.getBean(PlaceImportService.class)).runScheduledKcisaImport();
+
+			InOrder order = inOrder(importService, linkService);
+			order.verify(importService).runScheduledKcisaImport();
+			order.verify(linkService).linkUnchecked();
 		});
 	}
 
 	@Test
-	void 기동_리스너는_빈_DB_가져오기를_요청한다() {
+	void 스케줄러는_가져오기가_실패해도_연결하고_예외를_던지지_않는다() {
+		PlaceImportService importService = mock(PlaceImportService.class);
+		KakaoPlaceLinkService linkService = mock(KakaoPlaceLinkService.class);
+		when(importService.runScheduledKcisaImport()).thenThrow(new IllegalStateException("boom"));
+		when(linkService.linkUnchecked()).thenThrow(new IllegalStateException("boom"));
+
+		new PlaceImportScheduler(importService, linkService).importKcisa();
+
+		verify(linkService).linkUnchecked();
+	}
+
+	@Test
+	void 기동_리스너는_빈_DB_가져오기를_요청한_뒤_카카오_장소를_연결한다() {
 		runner.run(context -> {
+			PlaceImportService importService = context.getBean(PlaceImportService.class);
+			KakaoPlaceLinkService linkService = context.getBean(KakaoPlaceLinkService.class);
+
 			context.getBean(PlaceImportStartupListener.class).onApplicationReady();
-			verify(context.getBean(PlaceImportService.class)).runInitialKcisaImportIfEmpty();
+
+			InOrder order = inOrder(importService, linkService);
+			order.verify(importService).runInitialKcisaImportIfEmpty();
+			order.verify(linkService).linkUnchecked();
 		});
 	}
 
 	@Test
-	void 기동_리스너는_예외를_던지지_않는다() {
+	void 기동_리스너는_예외를_던지지_않고_가져오기가_실패해도_연결한다() {
 		PlaceImportService service = mock(PlaceImportService.class);
+		KakaoPlaceLinkService linkService = mock(KakaoPlaceLinkService.class);
 		when(service.runInitialKcisaImportIfEmpty()).thenThrow(new IllegalStateException("boom"));
-		new PlaceImportStartupListener(service, new SyncTaskExecutor()).onApplicationReady();
+		when(linkService.linkUnchecked()).thenThrow(new IllegalStateException("boom"));
+
+		new PlaceImportStartupListener(service, linkService, new SyncTaskExecutor()).onApplicationReady();
+
 		verify(service).runInitialKcisaImportIfEmpty();
+		verify(linkService).linkUnchecked();
 	}
 
 	@Test
@@ -78,6 +111,7 @@ class PlaceImportSchedulerTest {
 		new ApplicationContextRunner()
 			.withUserConfiguration(PlaceImportStartupListener.class)
 			.withBean(PlaceImportService.class, () -> mock(PlaceImportService.class))
+			.withBean(KakaoPlaceLinkService.class, () -> mock(KakaoPlaceLinkService.class))
 			.withBean("applicationTaskExecutor", TaskExecutor.class, () -> application)
 			.withBean("taskScheduler", TaskExecutor.class, () -> scheduler)
 			.withPropertyValues("pawmap.kcisa.import.enabled=true")
