@@ -8,16 +8,17 @@ import com.pawmap.place.application.PlaceResult;
 /**
  * openapi.yaml 의 Place 스키마.
  * <p>
- * address 는 선택 속성이지만 null 은 허용되지 않으므로, 주소가 없으면 키 자체를 생략한다.
+ * address, kakaoPlaceId 는 선택 속성이지만 null 은 허용되지 않으므로, 값이 없으면 키 자체를 생략한다.
  */
 record PlaceResponse(long id, String name, String category,
 		@JsonInclude(JsonInclude.Include.NON_NULL) String address, double lat, double lng,
-		List<String> allowedPets, boolean petDedicated, List<PetPolicyResponse> petPolicies) {
+		List<String> allowedPets, boolean petDedicated, List<PetPolicyResponse> petPolicies,
+		@JsonInclude(JsonInclude.Include.NON_NULL) String kakaoPlaceId) {
 
 	static PlaceResponse from(PlaceResult result) {
 		return new PlaceResponse(result.id(), result.name(), result.category(), result.address(), result.lat(),
 				result.lng(), result.allowedPets(), result.petDedicated(),
-				result.petPolicies().stream().map(PetPolicyResponse::from).toList());
+				result.petPolicies().stream().map(PetPolicyResponse::from).toList(), result.kakaoPlaceId());
 	}
 
 }
