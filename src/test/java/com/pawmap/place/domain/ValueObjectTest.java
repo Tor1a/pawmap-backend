@@ -77,11 +77,40 @@ class ValueObjectTest {
 	}
 
 	@Test
+	void Address는_행정구역_이름을_행정_단위_접미사를_떼고_준다() {
+		assertThat(new Address("경기도 시흥시 배곧동 3").regionNames()).containsExactly("경기", "시흥", "배곧");
+		assertThat(new Address("경기도 고양시 덕양구 대주로 1").regionNames()).containsExactly("경기", "고양", "덕양");
+		assertThat(new Address("서울특별시 송파구 올림픽로 424").regionNames()).containsExactly("서울", "송파");
+		assertThat(new Address("제주특별자치도 서귀포시 중문관광로 93").regionNames()).containsExactly("제주", "서귀포");
+		assertThat(new Address("세종특별자치시 보람동 1").regionNames()).containsExactly("세종");
+		assertThat(new Address("인천광역시 중구 북성동1가").regionNames()).as("떼고 1자면 뺀다").containsExactly("인천");
+		assertThat(new Address("강원도 춘천시 남산면 남이섬길 1").regionNames()).containsExactly("강원", "춘천", "남산");
+		assertThat(new Address("전라남도 무안군 삼향읍 남악리 2621").regionNames()).containsExactly("전라남", "무안", "삼향", "남악");
+		assertThat(new Address("경기도 고양시 덕양구 주교동 1").regionNames()).containsExactly("경기", "고양", "덕양", "주교");
+		assertThat(new Address("어딘가 123").regionNames()).isEmpty();
+	}
+
+	@Test
 	void Address는_빈_값과_너무_긴_값을_거부한다() {
 		assertThat(new Address(" 서울 ").value()).isEqualTo("서울");
 		assertThatThrownBy(() -> new Address("")).isInstanceOf(IllegalArgumentException.class);
 		assertThatThrownBy(() -> new Address("가".repeat(Address.MAX_LENGTH + 1)))
 			.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	void KakaoPlaceId는_앞뒤_공백을_제거한_숫자_문자열만_허용한다() {
+		assertThat(new KakaoPlaceId(" 26338954 ").value()).isEqualTo("26338954");
+		assertThat(new KakaoPlaceId("1".repeat(KakaoPlaceId.MAX_LENGTH)).value()).hasSize(KakaoPlaceId.MAX_LENGTH);
+		assertThatThrownBy(() -> new KakaoPlaceId(null)).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> new KakaoPlaceId("1".repeat(KakaoPlaceId.MAX_LENGTH + 1)))
+			.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "", " ", "12a34", "12 34", "-1", "１２３", "١٢٣" })
+	void KakaoPlaceId는_비어_있거나_ASCII_숫자가_아닌_값을_거부한다(String value) {
+		assertThatThrownBy(() -> new KakaoPlaceId(value)).isInstanceOf(IllegalArgumentException.class);
 	}
 
 }

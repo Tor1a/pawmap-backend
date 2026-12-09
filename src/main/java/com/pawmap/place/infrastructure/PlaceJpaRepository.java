@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
+import com.pawmap.place.domain.KakaoLinkStatus;
 import com.pawmap.place.domain.PetDataSource;
 import com.pawmap.place.domain.Place;
 
@@ -55,5 +56,8 @@ interface PlaceJpaRepository extends JpaRepository<Place, Long> {
 
 	@Query(value = "SELECT source_record_id FROM place_pet_evidence WHERE source = :source", nativeQuery = true)
 	Set<String> findSourceRecordIds(@Param("source") String source);
+
+	@Query("SELECT p.id FROM Place p WHERE p.kakaoLinkStatus = :status ORDER BY p.id")
+	List<Long> findIdsByKakaoLinkStatus(@Param("status") KakaoLinkStatus status);
 
 }
