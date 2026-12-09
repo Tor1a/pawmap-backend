@@ -9,6 +9,7 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
 
 import com.pawmap.TestcontainersConfiguration;
+import com.pawmap.place.application.KakaoPlaceLinkService;
 
 /**
  * 실제 컨텍스트에서 스케줄링이 켜진 채로 기동되는지 확인한다 (TaskExecutor 후보가 둘 이상이어도 기동 가능해야 한다).
@@ -25,6 +26,11 @@ class PlaceImportWiringIntegrationTest {
 	void 가져오기가_켜진_실제_컨텍스트가_기동된다() {
 		assertThat(context.getBeansOfType(PlaceImportScheduler.class)).hasSize(1);
 		assertThat(context.getBeansOfType(PlaceImportStartupListener.class)).hasSize(1);
+	}
+
+	@Test
+	void 카카오_키가_없으면_장소_연결을_건너뛴다() {
+		assertThat(context.getBean(KakaoPlaceLinkService.class).linkUnchecked().skipped()).isTrue();
 	}
 
 }
