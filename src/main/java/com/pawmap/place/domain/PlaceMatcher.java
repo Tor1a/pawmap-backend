@@ -82,12 +82,17 @@ public final class PlaceMatcher {
 	}
 
 	public boolean isSamePlace(PlaceName name, Location location, PlaceName otherName, Location otherLocation) {
-		return namesOverlap(name, otherName) && location.distanceMetersTo(otherLocation) <= MAX_DISTANCE_METERS;
+		return namesOverlap(name.value(), otherName.value())
+				&& location.distanceMetersTo(otherLocation) <= MAX_DISTANCE_METERS;
 	}
 
-	private static boolean namesOverlap(PlaceName name, PlaceName otherName) {
-		String a = normalize(name.value());
-		String b = normalize(otherName.value());
+	/**
+	 * 정리한 두 이름의 한쪽이 다른 쪽을 포함하는지. 짧은 쪽이 {@value #MIN_CONTAINED_NAME_LENGTH}자보다 짧으면 겹치지 않는
+	 * 것으로 본다. 카카오 장소 연결은 별도 규칙({@link KakaoPlaceMatcher})을 쓴다.
+	 */
+	static boolean namesOverlap(String name, String otherName) {
+		String a = normalize(name);
+		String b = normalize(otherName);
 		boolean aIsShorter = a.length() <= b.length();
 		String shorter = aIsShorter ? a : b;
 		String longer = aIsShorter ? b : a;
