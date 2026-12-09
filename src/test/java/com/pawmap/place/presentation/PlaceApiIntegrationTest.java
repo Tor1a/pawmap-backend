@@ -1,11 +1,13 @@
 package com.pawmap.place.presentation;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 
 import com.pawmap.TestcontainersConfiguration;
 import com.pawmap.place.domain.AccompanyScope;
+import com.pawmap.place.domain.KakaoPlaceId;
 import com.pawmap.place.domain.Address;
 import com.pawmap.place.domain.Location;
 import com.pawmap.place.domain.PetDataSource;
@@ -148,6 +150,35 @@ class PlaceApiIntegrationTest {
 	}
 
 	@Test
+	void 카카오_장소와_연결된_장소는_kakaoPlaceId를_반환한다() throws Exception {
+		Place place = PlaceFixtures.place("브릭야드", null, new Location(37.5281, 127.4373), PetType.DOG);
+		place.linkKakaoPlace(new KakaoPlaceId("1843265871"), Instant.parse("2026-12-09T00:00:00Z"));
+		long id = saveAndClear(place).id().orElseThrow().value();
+
+		mockMvc.perform(get("/api/places/{id}", id))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.kakaoPlaceId").value("1843265871"));
+		mockMvc.perform(get("/api/places").param("lat", "37.5281").param("lng", "127.4373"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$[0].kakaoPlaceId").value("1843265871"));
+	}
+
+	@Test
+	void 카카오_장소를_못_찾았거나_확인_전이면_kakaoPlaceId_키가_없다() throws Exception {
+		long unchecked = save("확인 전 공원", null, 37.5670, 126.9780, PetType.DOG).id().orElseThrow().value();
+		Place notFound = PlaceFixtures.place("못 찾은 공원", null, new Location(37.5671, 126.9781), PetType.DOG);
+		notFound.markKakaoPlaceNotFound(Instant.parse("2026-12-09T00:00:00Z"));
+		long notFoundId = saveAndClear(notFound).id().orElseThrow().value();
+
+		mockMvc.perform(get("/api/places/{id}", unchecked))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$", not(hasKey("kakaoPlaceId"))));
+		mockMvc.perform(get("/api/places/{id}", notFoundId))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$", not(hasKey("kakaoPlaceId"))));
+	}
+
+	@Test
 	void 없는_id는_404_ProblemDetail() throws Exception {
 		mockMvc.perform(get("/api/places/{id}", Long.MAX_VALUE))
 			.andExpect(status().isNotFound())
@@ -231,7 +262,11 @@ class PlaceApiIntegrationTest {
 	}
 
 	private Place save(String name, Address address, double lat, double lng, PetType... pets) {
-		Place place = placeRepository.save(PlaceFixtures.place(name, address, new Location(lat, lng), pets));
+		return saveAndClear(PlaceFixtures.place(name, address, new Location(lat, lng), pets));
+	}
+
+	private Place saveAndClear(Place unsaved) {
+		Place place = placeRepository.save(unsaved);
 		entityManager.flush();
 		entityManager.clear();
 		return place;

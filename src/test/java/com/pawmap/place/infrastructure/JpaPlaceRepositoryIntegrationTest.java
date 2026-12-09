@@ -1,11 +1,14 @@
 package com.pawmap.place.infrastructure;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 
 import com.pawmap.TestcontainersConfiguration;
 import com.pawmap.place.domain.AccompanyScope;
+import com.pawmap.place.domain.KakaoLinkStatus;
+import com.pawmap.place.domain.KakaoPlaceId;
 import com.pawmap.place.domain.Location;
 import com.pawmap.place.domain.PetDataSource;
 import com.pawmap.place.domain.PetPolicy;
@@ -282,6 +285,71 @@ class JpaPlaceRepositoryIntegrationTest {
 		flushAndClear();
 
 		assertThat(placeRepository.count()).isEqualTo(before + 2);
+	}
+
+	@Test
+	void 카카오_장소_연결_상태를_저장하고_다시_읽는다() {
+		Instant checkedAt = Instant.parse("2026-12-09T03:00:00Z");
+		Place linked = save("브릭야드", 37.5665, 126.9780, PetType.DOG);
+		Place notFound = save("냥냥카페", 37.5665, 126.9780, PetType.CAT);
+		Place unchecked = save("멍멍카페", 37.5665, 126.9780, PetType.DOG);
+		linked.linkKakaoPlace(new KakaoPlaceId("26338954"), checkedAt);
+		notFound.markKakaoPlaceNotFound(checkedAt);
+		flushAndClear();
+
+		Place loadedLinked = placeRepository.findById(linked.id().orElseThrow()).orElseThrow();
+		assertThat(loadedLinked.kakaoLinkStatus()).isEqualTo(KakaoLinkStatus.LINKED);
+		assertThat(loadedLinked.kakaoPlaceId()).contains(new KakaoPlaceId("26338954"));
+		assertThat(loadedLinked.kakaoCheckedAt()).contains(checkedAt);
+		Place loadedNotFound = placeRepository.findById(notFound.id().orElseThrow()).orElseThrow();
+		assertThat(loadedNotFound.kakaoLinkStatus()).isEqualTo(KakaoLinkStatus.NOT_FOUND);
+		assertThat(loadedNotFound.kakaoPlaceId()).isEmpty();
+		assertThat(loadedNotFound.kakaoCheckedAt()).contains(checkedAt);
+		Place loadedUnchecked = placeRepository.findById(unchecked.id().orElseThrow()).orElseThrow();
+		assertThat(loadedUnchecked.kakaoLinkStatus()).isEqualTo(KakaoLinkStatus.UNCHECKED);
+		assertThat(loadedUnchecked.kakaoPlaceId()).isEmpty();
+		assertThat(loadedUnchecked.kakaoCheckedAt()).isEmpty();
+	}
+
+	@Test
+	void 연결된_장소를_못_찾음으로_바꾸면_저장된_카카오_ID가_지워진다() {
+		Instant checkedAt = Instant.parse("2026-12-09T03:00:00Z");
+		Place place = save("브릭야드", 37.5665, 126.9780, PetType.DOG);
+		place.linkKakaoPlace(new KakaoPlaceId("26338954"), checkedAt);
+		flushAndClear();
+		Place loaded = placeRepository.findById(place.id().orElseThrow()).orElseThrow();
+		loaded.markKakaoPlaceNotFound(checkedAt.plusSeconds(60));
+		flushAndClear();
+
+		assertThat(jdbcTemplate.queryForMap("SELECT kakao_link_status, kakao_place_id FROM place WHERE id = ?",
+				place.id().orElseThrow().value()))
+			.containsEntry("kakao_link_status", "NOT_FOUND")
+			.containsEntry("kakao_place_id", null);
+	}
+
+	@Test
+	void 카카오_연결_상태별_장소_id를_id_순으로_조회한다() {
+		Instant checkedAt = Instant.parse("2026-12-09T03:00:00Z");
+		Place first = save("가", 37.5665, 126.9780, PetType.DOG);
+		Place linked = save("나", 37.5665, 126.9780, PetType.DOG);
+		Place second = save("다", 37.5665, 126.9780, PetType.DOG);
+		Place notFound = save("라", 37.5665, 126.9780, PetType.DOG);
+		Place third = save("마", 37.5665, 126.9780, PetType.DOG);
+		linked.linkKakaoPlace(new KakaoPlaceId("1"), checkedAt);
+		notFound.markKakaoPlaceNotFound(checkedAt);
+		flushAndClear();
+
+		// 다른 테스트가 커밋한 장소가 있을 수 있으므로 이 테스트가 만든 장소만 본다
+		Set<PlaceId> mine = Set.of(first.id().orElseThrow(), linked.id().orElseThrow(), second.id().orElseThrow(),
+				notFound.id().orElseThrow(), third.id().orElseThrow());
+		List<PlaceId> unchecked = placeRepository.findIdsByKakaoLinkStatus(KakaoLinkStatus.UNCHECKED);
+		assertThat(unchecked).extracting(PlaceId::value).isSorted();
+		assertThat(unchecked).filteredOn(mine::contains)
+			.containsExactly(first.id().orElseThrow(), second.id().orElseThrow(), third.id().orElseThrow());
+		assertThat(placeRepository.findIdsByKakaoLinkStatus(KakaoLinkStatus.LINKED)).filteredOn(mine::contains)
+			.containsExactly(linked.id().orElseThrow());
+		assertThat(placeRepository.findIdsByKakaoLinkStatus(KakaoLinkStatus.NOT_FOUND)).filteredOn(mine::contains)
+			.containsExactly(notFound.id().orElseThrow());
 	}
 
 	private Place save(String name, double lat, double lng, PetType... pets) {

@@ -36,6 +36,11 @@ public interface PlaceRepository {
 	Set<String> findSourceRecordIds(PetDataSource source);
 
 	/**
+	 * 카카오 장소 연결 상태가 같은 장소 id 를 id 오름차순으로 읽는다.
+	 */
+	List<PlaceId> findIdsByKakaoLinkStatus(KakaoLinkStatus status);
+
+	/**
 	 * 저장된 장소의 전체 수.
 	 */
 	long count();

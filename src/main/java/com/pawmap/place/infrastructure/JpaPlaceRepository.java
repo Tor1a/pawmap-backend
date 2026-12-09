@@ -8,6 +8,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import com.pawmap.place.domain.KakaoLinkStatus;
 import com.pawmap.place.domain.Location;
 import com.pawmap.place.domain.PetDataSource;
 import com.pawmap.place.domain.PetType;
@@ -62,6 +63,11 @@ class JpaPlaceRepository implements PlaceRepository {
 	@Override
 	public Set<String> findSourceRecordIds(PetDataSource source) {
 		return jpaRepository.findSourceRecordIds(source.name());
+	}
+
+	@Override
+	public List<PlaceId> findIdsByKakaoLinkStatus(KakaoLinkStatus status) {
+		return jpaRepository.findIdsByKakaoLinkStatus(status).stream().map(PlaceId::new).toList();
 	}
 
 	@Override

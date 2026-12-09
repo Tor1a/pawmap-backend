@@ -1,5 +1,6 @@
 package com.pawmap.place.domain;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
@@ -34,6 +35,8 @@ import jakarta.persistence.Table;
  * <li>같은 출처 레코드(source, sourceRecordId)의 근거는 하나뿐이다.</li>
  * <li>허용 반려동물은 모든 근거의 허용 반려동물 합집합이다. 반경 검색이 이 값을 쓰므로 근거가 바뀔 때마다 다시
  * 계산한다.</li>
+ * <li>카카오 장소 ID 는 {@link KakaoLinkStatus#LINKED} 일 때만 있다. 확인 시각은 {@link KakaoLinkStatus#UNCHECKED} 가
+ * 아닐 때만 있다.</li>
  * </ul>
  */
 @Entity
@@ -75,6 +78,18 @@ public class Place {
 	@OneToMany(cascade = CascadeType.ALL, orphanRemoval = true)
 	@JoinColumn(name = "place_id", nullable = false, updatable = false)
 	private Set<PetPolicyEvidence> evidences = new HashSet<>();
+
+	@Enumerated(EnumType.STRING)
+	@Column(name = "kakao_link_status", nullable = false, length = 20)
+	private KakaoLinkStatus kakaoLinkStatus = KakaoLinkStatus.UNCHECKED;
+
+	/** {@link KakaoLinkStatus#LINKED} 일 때만 있다 */
+	@Embedded
+	private KakaoPlaceId kakaoPlaceId;
+
+	/** 카카오에서 마지막으로 찾아본 시각. {@link KakaoLinkStatus#UNCHECKED} 면 없다 */
+	@Column(name = "kakao_checked_at")
+	private Instant kakaoCheckedAt;
 
 	protected Place() {
 	}
@@ -172,6 +187,27 @@ public class Place {
 			.anyMatch(e -> e.isFrom(source) && !excludedRecordIds.contains(e.sourceRecordId()));
 	}
 
+	/**
+	 * 찾은 카카오 장소를 연결한다. 이미 확인한 장소도 새 결과로 덮어쓴다.
+	 */
+	public void linkKakaoPlace(KakaoPlaceId kakaoPlaceId, Instant checkedAt) {
+		Objects.requireNonNull(kakaoPlaceId, "kakaoPlaceId");
+		Objects.requireNonNull(checkedAt, "checkedAt");
+		this.kakaoLinkStatus = KakaoLinkStatus.LINKED;
+		this.kakaoPlaceId = kakaoPlaceId;
+		this.kakaoCheckedAt = checkedAt;
+	}
+
+	/**
+	 * 카카오에서 맞는 장소를 찾지 못했음을 기록한다. 연결된 카카오 장소가 있었다면 지운다.
+	 */
+	public void markKakaoPlaceNotFound(Instant checkedAt) {
+		Objects.requireNonNull(checkedAt, "checkedAt");
+		this.kakaoLinkStatus = KakaoLinkStatus.NOT_FOUND;
+		this.kakaoPlaceId = null;
+		this.kakaoCheckedAt = checkedAt;
+	}
+
 	private Optional<PetPolicyEvidence> findEvidence(PetDataSource source, SourceRecordId sourceRecordId) {
 		Objects.requireNonNull(source, "source");
 		Objects.requireNonNull(sourceRecordId, "sourceRecordId");
@@ -217,6 +253,24 @@ public class Place {
 
 	public boolean isPetDedicated() {
 		return petDedicated;
+	}
+
+	public KakaoLinkStatus kakaoLinkStatus() {
+		return kakaoLinkStatus;
+	}
+
+	/**
+	 * {@link KakaoLinkStatus#LINKED} 일 때만 있다.
+	 */
+	public Optional<KakaoPlaceId> kakaoPlaceId() {
+		return Optional.ofNullable(kakaoPlaceId);
+	}
+
+	/**
+	 * 카카오에서 마지막으로 찾아본 시각. {@link KakaoLinkStatus#UNCHECKED} 면 비어 있다.
+	 */
+	public Optional<Instant> kakaoCheckedAt() {
+		return Optional.ofNullable(kakaoCheckedAt);
 	}
 
 	/**

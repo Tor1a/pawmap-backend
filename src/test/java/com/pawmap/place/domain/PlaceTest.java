@@ -1,5 +1,6 @@
 package com.pawmap.place.domain;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -249,6 +250,79 @@ class PlaceTest {
 				Set.of(new SourceRecordId("a"), new SourceRecordId("b"))))
 			.isTrue();
 		assertThat(place.hasEvidenceFromExcept(PetDataSource.KTO, Set.of(new SourceRecordId("c")))).isFalse();
+	}
+
+	private static final Instant CHECKED_AT = Instant.parse("2026-12-09T03:00:00Z");
+
+	@Test
+	void 등록_직후에는_카카오_장소를_확인하지_않은_상태다() {
+		Place place = register(evidence(PetType.DOG));
+
+		assertThat(place.kakaoLinkStatus()).isEqualTo(KakaoLinkStatus.UNCHECKED);
+		assertThat(place.kakaoPlaceId()).isEmpty();
+		assertThat(place.kakaoCheckedAt()).isEmpty();
+	}
+
+	@Test
+	void 카카오_장소를_연결하면_ID와_확인_시각을_가진다() {
+		Place place = register(evidence(PetType.DOG));
+
+		place.linkKakaoPlace(new KakaoPlaceId("26338954"), CHECKED_AT);
+
+		assertThat(place.kakaoLinkStatus()).isEqualTo(KakaoLinkStatus.LINKED);
+		assertThat(place.kakaoPlaceId()).contains(new KakaoPlaceId("26338954"));
+		assertThat(place.kakaoCheckedAt()).contains(CHECKED_AT);
+	}
+
+	@Test
+	void 카카오_장소를_못_찾으면_ID_없이_확인_시각만_가진다() {
+		Place place = register(evidence(PetType.DOG));
+
+		place.markKakaoPlaceNotFound(CHECKED_AT);
+
+		assertThat(place.kakaoLinkStatus()).isEqualTo(KakaoLinkStatus.NOT_FOUND);
+		assertThat(place.kakaoPlaceId()).isEmpty();
+		assertThat(place.kakaoCheckedAt()).contains(CHECKED_AT);
+	}
+
+	@Test
+	void 연결된_장소를_못_찾음으로_바꾸면_카카오_ID를_지운다() {
+		Place place = register(evidence(PetType.DOG));
+		place.linkKakaoPlace(new KakaoPlaceId("26338954"), CHECKED_AT);
+		Instant later = CHECKED_AT.plusSeconds(60);
+
+		place.markKakaoPlaceNotFound(later);
+
+		assertThat(place.kakaoLinkStatus()).isEqualTo(KakaoLinkStatus.NOT_FOUND);
+		assertThat(place.kakaoPlaceId()).isEmpty();
+		assertThat(place.kakaoCheckedAt()).contains(later);
+	}
+
+	@Test
+	void 다시_연결하면_새_ID와_확인_시각으로_덮어쓴다() {
+		Place place = register(evidence(PetType.DOG));
+		place.markKakaoPlaceNotFound(CHECKED_AT);
+		place.linkKakaoPlace(new KakaoPlaceId("1"), CHECKED_AT);
+		Instant later = CHECKED_AT.plusSeconds(60);
+
+		place.linkKakaoPlace(new KakaoPlaceId("2"), later);
+
+		assertThat(place.kakaoLinkStatus()).isEqualTo(KakaoLinkStatus.LINKED);
+		assertThat(place.kakaoPlaceId()).contains(new KakaoPlaceId("2"));
+		assertThat(place.kakaoCheckedAt()).contains(later);
+	}
+
+	@Test
+	void 카카오_연결_인자가_null이면_상태를_바꾸지_않고_거부한다() {
+		Place place = register(evidence(PetType.DOG));
+
+		assertThatThrownBy(() -> place.linkKakaoPlace(null, CHECKED_AT)).isInstanceOf(NullPointerException.class);
+		assertThatThrownBy(() -> place.linkKakaoPlace(new KakaoPlaceId("1"), null))
+			.isInstanceOf(NullPointerException.class);
+		assertThatThrownBy(() -> place.markKakaoPlaceNotFound(null)).isInstanceOf(NullPointerException.class);
+		assertThat(place.kakaoLinkStatus()).isEqualTo(KakaoLinkStatus.UNCHECKED);
+		assertThat(place.kakaoPlaceId()).isEmpty();
+		assertThat(place.kakaoCheckedAt()).isEmpty();
 	}
 
 }
