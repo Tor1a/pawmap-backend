@@ -1,5 +1,7 @@
 package com.pawmap.place.infrastructure;
 
+import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -63,6 +65,19 @@ class JpaPlaceRepository implements PlaceRepository {
 	@Override
 	public Set<String> findSourceRecordIds(PetDataSource source) {
 		return jpaRepository.findSourceRecordIds(source.name());
+	}
+
+	@Override
+	public Map<String, LocalDate> findVerifiedOnBySourceRecordId(PetDataSource source) {
+		Map<String, LocalDate> result = new HashMap<>();
+		for (Object[] row : jpaRepository.findVerifiedOnRows(source.name())) {
+			result.put((String) row[0], toLocalDate(row[1]));
+		}
+		return result;
+	}
+
+	private static LocalDate toLocalDate(Object value) {
+		return value instanceof LocalDate date ? date : ((java.sql.Date) value).toLocalDate();
 	}
 
 	@Override

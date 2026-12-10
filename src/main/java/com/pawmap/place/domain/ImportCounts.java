@@ -7,7 +7,7 @@ import jakarta.persistence.Embeddable;
  * 가져오기 작업의 처리 건수. 모두 0 이상이다.
  *
  * @param rawRows 원본에서 읽은 행 수
- * @param fetched 검증을 통과해 가져온 레코드 수
+ * @param fetched 이번 목록에서 확인된 유효 레코드 수 (상세를 새로 받지 않은 레코드 포함)
  * @param registered 새로 등록한 장소 수
  * @param merged 기존 장소에 근거로 합친 수
  * @param updated 기존 근거를 갱신한 수

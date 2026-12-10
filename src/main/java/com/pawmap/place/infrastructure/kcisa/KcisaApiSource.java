@@ -1,5 +1,8 @@
 package com.pawmap.place.infrastructure.kcisa;
 
+import java.time.LocalDate;
+import java.util.Map;
+
 import org.springframework.stereotype.Component;
 
 import com.pawmap.place.application.FetchedPlaces;
@@ -28,7 +31,7 @@ class KcisaApiSource implements PetPlaceSource {
 	}
 
 	@Override
-	public FetchedPlaces fetch() {
+	public FetchedPlaces fetch(Map<String, LocalDate> knownVerifiedOn) {
 		return new KcisaFacilityConverter().convert(client.fetchAll());
 	}
 }
