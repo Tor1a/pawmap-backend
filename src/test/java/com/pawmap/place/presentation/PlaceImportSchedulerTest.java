@@ -4,8 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
@@ -33,26 +35,20 @@ class PlaceImportSchedulerTest {
 		.withBean(PlaceImportService.class, () -> mock(PlaceImportService.class))
 		.withBean(KakaoPlaceLinkService.class, () -> mock(KakaoPlaceLinkService.class))
 		.withBean("applicationTaskExecutor", TaskExecutor.class, SyncTaskExecutor::new)
-		.withPropertyValues("pawmap.kcisa.import.enabled=true", "pawmap.kcisa.import.cron=0 0 4 * * MON");
+		.withPropertyValues("pawmap.kcisa.import.enabled=true", "pawmap.kcisa.import.cron=0 0 4 * * MON",
+				"pawmap.kto.import.enabled=true", "pawmap.kto.import.cron=0 30 4 * * *");
 
 	@Test
-	void 기본으로_스케줄러와_기동_리스너가_등록된다() {
-		runner.run(context -> {
-			assertThat(context).hasSingleBean(PlaceImportScheduler.class);
-			assertThat(context).hasSingleBean(PlaceImportStartupListener.class);
-		});
+	void 켜고_끄는_것과_무관하게_스케줄러와_기동_리스너가_등록된다() {
+		runner.withPropertyValues("pawmap.kcisa.import.enabled=false", "pawmap.kto.import.enabled=false")
+			.run(context -> {
+				assertThat(context).hasSingleBean(PlaceImportScheduler.class);
+				assertThat(context).hasSingleBean(PlaceImportStartupListener.class);
+			});
 	}
 
 	@Test
-	void 꺼져_있으면_등록되지_않는다() {
-		runner.withPropertyValues("pawmap.kcisa.import.enabled=false").run(context -> {
-			assertThat(context).doesNotHaveBean(PlaceImportScheduler.class);
-			assertThat(context).doesNotHaveBean(PlaceImportStartupListener.class);
-		});
-	}
-
-	@Test
-	void 스케줄러는_KCISA를_SCHEDULED로_가져온_뒤_카카오_장소를_연결한다() {
+	void 스케줄러는_KCISA를_가져온_뒤_카카오_장소를_연결한다() {
 		runner.run(context -> {
 			PlaceImportService importService = context.getBean(PlaceImportService.class);
 			KakaoPlaceLinkService linkService = context.getBean(KakaoPlaceLinkService.class);
@@ -66,19 +62,49 @@ class PlaceImportSchedulerTest {
 	}
 
 	@Test
-	void 스케줄러는_가져오기가_실패해도_연결하고_예외를_던지지_않는다() {
-		PlaceImportService importService = mock(PlaceImportService.class);
-		KakaoPlaceLinkService linkService = mock(KakaoPlaceLinkService.class);
-		when(importService.runScheduledKcisaImport()).thenThrow(new IllegalStateException("boom"));
-		when(linkService.linkUnchecked()).thenThrow(new IllegalStateException("boom"));
+	void 스케줄러는_KTO를_가져온_뒤_카카오_장소를_연결한다() {
+		runner.run(context -> {
+			PlaceImportService importService = context.getBean(PlaceImportService.class);
+			KakaoPlaceLinkService linkService = context.getBean(KakaoPlaceLinkService.class);
 
-		new PlaceImportScheduler(importService, linkService).importKcisa();
+			context.getBean(PlaceImportScheduler.class).importKto();
 
-		verify(linkService).linkUnchecked();
+			InOrder order = inOrder(importService, linkService);
+			order.verify(importService).runScheduledKtoImport();
+			order.verify(linkService).linkUnchecked();
+		});
 	}
 
 	@Test
-	void 기동_리스너는_빈_DB_가져오기를_요청한_뒤_카카오_장소를_연결한다() {
+	void 꺼진_출처의_스케줄은_아무것도_하지_않는다() {
+		runner.withPropertyValues("pawmap.kcisa.import.enabled=false", "pawmap.kto.import.enabled=false")
+			.run(context -> {
+				PlaceImportService importService = context.getBean(PlaceImportService.class);
+				KakaoPlaceLinkService linkService = context.getBean(KakaoPlaceLinkService.class);
+
+				context.getBean(PlaceImportScheduler.class).importKcisa();
+				context.getBean(PlaceImportScheduler.class).importKto();
+
+				verifyNoInteractions(importService, linkService);
+			});
+	}
+
+	@Test
+	void 스케줄러는_가져오기가_실패해도_연결하고_예외를_던지지_않는다() {
+		PlaceImportService importService = mock(PlaceImportService.class);
+		KakaoPlaceLinkService linkService = mock(KakaoPlaceLinkService.class);
+		when(importService.runScheduledImport(any())).thenThrow(new IllegalStateException("boom"));
+		when(linkService.linkUnchecked()).thenThrow(new IllegalStateException("boom"));
+		PlaceImportScheduler scheduler = new PlaceImportScheduler(importService, linkService, true, true);
+
+		scheduler.importKcisa();
+		scheduler.importKto();
+
+		verify(linkService, times(2)).linkUnchecked();
+	}
+
+	@Test
+	void 기동_리스너는_KCISA_KTO_연결_순서로_실행한다() {
 		runner.run(context -> {
 			PlaceImportService importService = context.getBean(PlaceImportService.class);
 			KakaoPlaceLinkService linkService = context.getBean(KakaoPlaceLinkService.class);
@@ -86,21 +112,46 @@ class PlaceImportSchedulerTest {
 			context.getBean(PlaceImportStartupListener.class).onApplicationReady();
 
 			InOrder order = inOrder(importService, linkService);
-			order.verify(importService).runInitialKcisaImportIfEmpty();
+			order.verify(importService).runInitialKcisaImportIfNoEvidence();
+			order.verify(importService).runInitialKtoImportIfNoEvidence();
 			order.verify(linkService).linkUnchecked();
 		});
 	}
 
 	@Test
-	void 기동_리스너는_예외를_던지지_않고_가져오기가_실패해도_연결한다() {
+	void 기동_리스너는_KCISA가_실패해도_KTO와_연결을_실행한다() {
 		PlaceImportService service = mock(PlaceImportService.class);
 		KakaoPlaceLinkService linkService = mock(KakaoPlaceLinkService.class);
-		when(service.runInitialKcisaImportIfEmpty()).thenThrow(new IllegalStateException("boom"));
+		when(service.runInitialKcisaImportIfNoEvidence()).thenThrow(new IllegalStateException("boom"));
 		when(linkService.linkUnchecked()).thenThrow(new IllegalStateException("boom"));
 
-		new PlaceImportStartupListener(service, linkService, new SyncTaskExecutor()).onApplicationReady();
+		new PlaceImportStartupListener(service, linkService, new SyncTaskExecutor(), true, true).onApplicationReady();
 
-		verify(service).runInitialKcisaImportIfEmpty();
+		verify(service).runInitialKtoImportIfNoEvidence();
+		verify(linkService).linkUnchecked();
+	}
+
+	@Test
+	void 기동_리스너는_둘_다_꺼져_있으면_아무것도_하지_않는다() {
+		PlaceImportService service = mock(PlaceImportService.class);
+		KakaoPlaceLinkService linkService = mock(KakaoPlaceLinkService.class);
+
+		new PlaceImportStartupListener(service, linkService, new SyncTaskExecutor(), false, false)
+			.onApplicationReady();
+
+		verifyNoInteractions(service, linkService);
+	}
+
+	@Test
+	void 기동_리스너는_켜진_출처만_실행한다() {
+		PlaceImportService service = mock(PlaceImportService.class);
+		KakaoPlaceLinkService linkService = mock(KakaoPlaceLinkService.class);
+
+		new PlaceImportStartupListener(service, linkService, new SyncTaskExecutor(), false, true)
+			.onApplicationReady();
+
+		verify(service, never()).runInitialKcisaImportIfNoEvidence();
+		verify(service).runInitialKtoImportIfNoEvidence();
 		verify(linkService).linkUnchecked();
 	}
 
@@ -126,16 +177,12 @@ class PlaceImportSchedulerTest {
 	void application_properties의_cron_표현식이_유효하다() throws IOException {
 		Properties properties = PropertiesLoaderUtils
 			.loadProperties(new EncodedResource(new ClassPathResource("application.properties"), StandardCharsets.UTF_8));
-		String cron = properties.getProperty("pawmap.kcisa.import.cron");
 
-		assertThat(cron).isNotBlank();
-		assertThat(CronExpression.parse(cron)).isNotNull();
-	}
-
-	@Test
-	void 가져오기를_꺼도_스케줄링_설정은_남는다() {
-		runner.withPropertyValues("pawmap.kcisa.import.enabled=false")
-			.run(context -> assertThat(context).hasSingleBean(SchedulingConfig.class));
+		for (String key : new String[] { "pawmap.kcisa.import.cron", "pawmap.kto.import.cron" }) {
+			String cron = properties.getProperty(key);
+			assertThat(cron).isNotBlank();
+			assertThat(CronExpression.parse(cron)).isNotNull();
+		}
 	}
 
 }
