@@ -61,25 +61,34 @@ public class PlaceImportService {
 	}
 
 	/**
-	 * 스케줄에 따라 KCISA 출처를 가져온다.
+	 * 스케줄에 따라 출처를 가져온다.
 	 */
 	public Optional<ImportJobResult> runScheduledKcisaImport() {
-		return runImport(PetDataSource.KCISA, ImportTrigger.SCHEDULED);
+		return runScheduledImport(PetDataSource.KCISA);
+	}
+
+	public Optional<ImportJobResult> runScheduledKtoImport() {
+		return runScheduledImport(PetDataSource.KTO);
+	}
+
+	public Optional<ImportJobResult> runInitialKcisaImportIfNoEvidence() {
+		return runInitialImportIfNoEvidence(PetDataSource.KCISA);
+	}
+
+	public Optional<ImportJobResult> runInitialKtoImportIfNoEvidence() {
+		return runInitialImportIfNoEvidence(PetDataSource.KTO);
+	}
+
+	public Optional<ImportJobResult> runScheduledImport(PetDataSource source) {
+		return runImport(source, ImportTrigger.SCHEDULED);
 	}
 
 	/**
-	 * 기동 시 장소가 하나도 없을 때만 KCISA 출처를 가져온다.
+	 * 이 출처의 근거가 하나도 없을 때만(출처별 첫 기동) 가져온다. 다른 출처의 장소가 이미 있어도 상관없다.
 	 */
-	public Optional<ImportJobResult> runInitialKcisaImportIfEmpty() {
-		return runInitialImportIfEmpty(PetDataSource.KCISA);
-	}
-
-	/**
-	 * 장소가 하나도 없을 때만(첫 기동) 가져온다.
-	 */
-	public Optional<ImportJobResult> runInitialImportIfEmpty(PetDataSource source) {
-		if (placeRepository.count() != 0) {
-			log.info("장소가 이미 있어 {} 첫 가져오기를 건너뜁니다", source);
+	public Optional<ImportJobResult> runInitialImportIfNoEvidence(PetDataSource source) {
+		if (!placeRepository.findSourceRecordIds(source).isEmpty()) {
+			log.info("{} 근거가 이미 있어 첫 가져오기를 건너뜁니다", source);
 			return Optional.empty();
 		}
 		return runImport(source, ImportTrigger.STARTUP);
@@ -114,7 +123,7 @@ public class PlaceImportService {
 		inFlightJobIds.add(id);
 		log.info("{} 가져오기 시작: job={}, trigger={}", dataSource, id, trigger);
 		try {
-			if (trigger == ImportTrigger.STARTUP && placeRepository.count() != 0) {
+			if (trigger == ImportTrigger.STARTUP && !placeRepository.findSourceRecordIds(dataSource).isEmpty()) {
 				// 첫 기동 확인과 작업 시작 사이에 다른 인스턴스가 먼저 적재했다
 				log.info("다른 인스턴스가 먼저 적재해 첫 가져오기를 끝냅니다: job={}", id);
 				return Optional.of(jobs.succeed(id, new ImportCounts(0, 0, 0, 0, 0, 0, 0, 0, 0), false));
@@ -218,7 +227,7 @@ public class PlaceImportService {
 		// 절반 안전장치의 기준 건수. 제거를 건너뛴 실행이 남긴 레코드로 부풀지 않게 마지막 정상 완료 작업의 건수를 쓴다.
 		// 정상 완료 = 실패·깨진 행 없이 DB 를 원본과 같게 만든 작업 (PlaceImportJob.isRemovalReference)
 		int reference = removalPolicy.referenceCount(baseline.size(), jobs.lastCompletedFetchedCount(dataSource));
-		FetchedPlaces fetched = source.fetch();
+		FetchedPlaces fetched = source.fetch(placeRepository.findVerifiedOnBySourceRecordId(dataSource));
 
 		Map<SyncOutcome, Integer> tally = new EnumMap<>(SyncOutcome.class);
 		int failed = 0;
@@ -277,7 +286,9 @@ public class PlaceImportService {
 			}
 		}
 
-		ImportCounts counts = new ImportCounts(fetched.rawRows(), fetched.places().size(),
+		// 제거 기준 건수: 증분 실행에서 상세를 새로 받은 수(places)가 아니라 이번 목록에서 확인된 유효 레코드 수를 남긴다
+		int confirmed = Math.max(0, seen.size() - fetched.invalid());
+		ImportCounts counts = new ImportCounts(fetched.rawRows(), confirmed,
 				count(tally, SyncOutcome.REGISTERED), count(tally, SyncOutcome.MERGED),
 				count(tally, SyncOutcome.UPDATED), count(tally, SyncOutcome.EVIDENCE_REMOVED),
 				count(tally, SyncOutcome.PLACE_DELETED), fetched.invalid(), failed);

@@ -57,6 +57,10 @@ interface PlaceJpaRepository extends JpaRepository<Place, Long> {
 	@Query(value = "SELECT source_record_id FROM place_pet_evidence WHERE source = :source", nativeQuery = true)
 	Set<String> findSourceRecordIds(@Param("source") String source);
 
+	@Query(value = "SELECT source_record_id, verified_on FROM place_pet_evidence WHERE source = :source",
+			nativeQuery = true)
+	List<Object[]> findVerifiedOnRows(@Param("source") String source);
+
 	@Query("SELECT p.id FROM Place p WHERE p.kakaoLinkStatus = :status ORDER BY p.id")
 	List<Long> findIdsByKakaoLinkStatus(@Param("status") KakaoLinkStatus status);
 

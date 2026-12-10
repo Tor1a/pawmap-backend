@@ -3,6 +3,7 @@ package com.pawmap.place.infrastructure;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import com.pawmap.TestcontainersConfiguration;
@@ -262,6 +263,23 @@ class JpaPlaceRepositoryIntegrationTest {
 		assertThat(placeRepository.findBySourceRecord(PetDataSource.KTO, new SourceRecordId("찾는 레코드"))).isEmpty();
 		assertThat(placeRepository.findBySourceRecord(PetDataSource.KCISA, new SourceRecordId("다른 레코드")))
 			.isEmpty();
+	}
+
+	@Test
+	void 출처의_원본_레코드_ID와_확인일을_읽는다() {
+		LocalDate other = LocalDate.of(2026, 3, 16);
+		placeRepository.save(Place.register(new PlaceName("A"), PlaceCategory.CAFE, null, CENTER, false,
+				List.of(PlaceFixtures.evidence(PetDataSource.KCISA, "k1", PetType.DOG),
+						PlaceFixtures.evidence(PetDataSource.KTO, "t1", PetType.DOG))));
+		placeRepository.save(Place.register(new PlaceName("B"), PlaceCategory.CAFE, null, CENTER, false,
+				List.of(PetPolicyEvidence.of(PetDataSource.KTO, new SourceRecordId("t2"), Set.of(PetType.DOG),
+						AccompanyScope.ALL_AREAS, null, null, null, other))));
+		flushAndClear();
+
+		assertThat(placeRepository.findVerifiedOnBySourceRecordId(PetDataSource.KTO))
+			.containsOnly(Map.entry("t1", PlaceFixtures.VERIFIED_ON), Map.entry("t2", other));
+		assertThat(placeRepository.findVerifiedOnBySourceRecordId(PetDataSource.KCISA))
+			.containsOnly(Map.entry("k1", PlaceFixtures.VERIFIED_ON));
 	}
 
 	@Test
