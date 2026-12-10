@@ -3,6 +3,7 @@ package com.pawmap.place.application;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -31,6 +32,7 @@ import com.pawmap.place.domain.PlaceName;
 import com.pawmap.place.domain.PlaceRepository;
 import com.pawmap.place.domain.SearchRadius;
 import com.pawmap.place.domain.SourceRecordId;
+import com.pawmap.place.infrastructure.kto.KtoApiException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,6 +54,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -91,8 +94,12 @@ class PlaceImportServiceIntegrationTest {
 	PlaceImportJobRepository jobRepository;
 
 	/** 스프링 빈인 실제 출처 (KcisaApiSource) */
-	@MockitoSpyBean
+	@MockitoSpyBean(name = "kcisaApiSource")
 	PetPlaceSource kcisaSource;
+
+	/** 스프링 빈인 실제 KTO 출처 (KtoApiSource) */
+	@MockitoSpyBean(name = "ktoApiSource")
+	PetPlaceSource ktoSource;
 
 	@BeforeEach
 	@AfterEach
@@ -632,6 +639,32 @@ class PlaceImportServiceIntegrationTest {
 	}
 
 	/** 서로 합쳐지지 않는 a~h 8건 */
+	@Test
+	void incrementalRunKeepsRemovalReference() {
+		String[] ids = { "k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7", "k8", "k9" };
+		ImportedPlace[] all = new ImportedPlace[ids.length];
+		for (int i = 0; i < ids.length; i++) {
+			all[i] = kto(ids[i], "장소" + ids[i], at(i));
+		}
+		Set<String> allIds = Set.of(ids);
+		importService.importFrom(FakeSource.returning(all).as(PetDataSource.KTO), ImportTrigger.SCHEDULED);
+
+		// 증분 실행: 10건을 확인했고 그중 1건만 상세를 새로 받았다
+		FakeSource incremental = FakeSource.of(() -> new FetchedPlaces(List.of(all[0]), allIds, 10, 0, 0))
+			.as(PetDataSource.KTO);
+		ImportJobResult second = importService.importFrom(incremental, ImportTrigger.SCHEDULED).orElseThrow();
+		assertThat(second.counts().fetched()).isEqualTo(10);
+		assertThat(jobs.lastCompletedFetchedCount(PetDataSource.KTO)).hasValue(10);
+
+		// 잘린 목록(1건)은 기준 10건의 절반 미만이라 제거하지 않는다
+		FakeSource truncated = FakeSource.of(() -> new FetchedPlaces(List.of(), Set.of("k0"), 1, 0, 0))
+			.as(PetDataSource.KTO);
+		ImportJobResult third = importService.importFrom(truncated, ImportTrigger.SCHEDULED).orElseThrow();
+		assertThat(third.removalSkipped()).isTrue();
+		assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM place_pet_evidence WHERE source = 'KTO'",
+				Integer.class)).isEqualTo(10);
+	}
+
 	private static ImportedPlace[] eight() {
 		String[] ids = { "a", "b", "c", "d", "e", "f", "g", "h" };
 		ImportedPlace[] places = new ImportedPlace[ids.length];
@@ -802,21 +835,105 @@ class PlaceImportServiceIntegrationTest {
 	}
 
 	@Test
-	void 장소가_비어_있을_때만_첫_가져오기를_한다() {
-		// 장소가 있으면 출처를 들여다보지도 않는다
-		saveKtoPlace("남이섬", NAMI);
+	void 이_출처의_근거가_없을_때만_첫_가져오기를_한다() {
+		// KCISA 근거가 있으면 출처를 들여다보지도 않는다
+		importService.importFrom(FakeSource.returning(kcisa("a", "알파카페", at(0))), ImportTrigger.SCHEDULED);
 
-		assertThat(importService.runInitialImportIfEmpty(PetDataSource.KCISA)).isEmpty();
+		assertThat(importService.runInitialImportIfNoEvidence(PetDataSource.KCISA)).isEmpty();
 		verify(kcisaSource, never()).isAvailable();
-		verify(kcisaSource, never()).fetch();
+		verify(kcisaSource, never()).fetch(any());
 
-		// 비어 있으면 실제 출처(KcisaApiSource)로 가져오기를 시도한다. 테스트 환경에는 인증키가 없어 기록 없이 끝난다
+		// 근거가 없으면 실제 출처(KcisaApiSource)로 가져오기를 시도한다. 테스트 환경에는 인증키가 없어 기록 없이 끝난다
 		jdbcTemplate.update("DELETE FROM place");
+		int jobsBefore = jobCount();
 
-		assertThat(importService.runInitialImportIfEmpty(PetDataSource.KCISA)).isEmpty();
+		assertThat(importService.runInitialImportIfNoEvidence(PetDataSource.KCISA)).isEmpty();
 		verify(kcisaSource).isAvailable();
-		verify(kcisaSource, never()).fetch();
-		assertThat(jobCount()).isZero();
+		verify(kcisaSource, never()).fetch(any());
+		assertThat(jobCount()).isEqualTo(jobsBefore);
+	}
+
+	@Test
+	void KCISA_장소가_있어도_KTO_근거가_없으면_KTO_첫_가져오기를_한_뒤_다시는_하지_않는다() {
+		importService.importFrom(FakeSource.returning(kcisa("a", "알파카페", at(0))), ImportTrigger.SCHEDULED);
+		ImportedPlace kto = kto("k1", "베타공원", at(1));
+		doReturn(true).when(ktoSource).isAvailable();
+		doReturn(new FetchedPlaces(List.of(kto), Set.of("k1"), 1, 0, 0)).when(ktoSource).fetch(any());
+
+		ImportJobResult first = importService.runInitialImportIfNoEvidence(PetDataSource.KTO).orElseThrow();
+
+		assertThat(first.status()).isEqualTo("SUCCEEDED");
+		assertThat(first.source()).isEqualTo("KTO");
+		assertThat(placeCount()).isEqualTo(2);
+		assertThat(importService.runInitialImportIfNoEvidence(PetDataSource.KTO)).isEmpty();
+	}
+
+	@Test
+	void KTO_레코드를_KCISA_장소에_합친다() {
+		importService.importFrom(FakeSource.returning(kcisa("nami", "남이섬", NAMI)), ImportTrigger.SCHEDULED);
+		Location thirtyMetersNorth = new Location(NAMI.lat() + 0.00027, NAMI.lng());
+
+		ImportJobResult result = importService
+			.importFrom(FakeSource.returning(kto("k-nami", "남이섬", thirtyMetersNorth)).as(PetDataSource.KTO),
+					ImportTrigger.SCHEDULED)
+			.orElseThrow();
+
+		assertThat(result.counts().merged()).isEqualTo(1);
+		assertThat(placeCount()).isEqualTo(1);
+		assertThat(evidenceSources()).containsExactlyInAnyOrder("KCISA", "KTO");
+	}
+
+	@Test
+	void 바뀌지_않은_레코드는_근거를_유지하고_알려진_확인일을_출처에_넘긴다() {
+		importService.importFrom(FakeSource.returning(kto("k1", "알파카페", at(0)), kto("k2", "베타공원", at(1)))
+			.as(PetDataSource.KTO), ImportTrigger.SCHEDULED);
+		FakeSource second = FakeSource
+			.of(() -> new FetchedPlaces(List.of(), Set.of("k1", "k2"), 2, 0, 0))
+			.as(PetDataSource.KTO);
+
+		ImportJobResult result = importService.importFrom(second, ImportTrigger.SCHEDULED).orElseThrow();
+
+		assertThat(second.receivedKnown).containsOnlyKeys("k1", "k2");
+		assertThat(result.status()).isEqualTo("SUCCEEDED");
+		assertThat(result.counts().evidenceRemoved()).isZero();
+		assertThat(evidenceSources()).containsExactlyInAnyOrder("KTO", "KTO");
+	}
+
+	@Test
+	void 상세_조회가_중간에_멈추면_받은_것만_반영하고_제거는_건너뛴다() {
+		importService.importFrom(FakeSource.returning(kto("k1", "알파카페", at(0)), kto("k2", "베타공원", at(1)))
+			.as(PetDataSource.KTO), ImportTrigger.SCHEDULED);
+		FakeSource partial = FakeSource
+			.of(() -> new FetchedPlaces(List.of(kto("k1", "알파카페", at(0), "목줄 착용")), Set.of("k1", "k2", "k3"), 3, 0, 1))
+			.as(PetDataSource.KTO);
+
+		ImportJobResult result = importService.importFrom(partial, ImportTrigger.SCHEDULED).orElseThrow();
+
+		assertThat(result.status()).isEqualTo("SUCCEEDED");
+		assertThat(result.counts().evidenceRemoved()).isZero();
+		assertThat(result.counts().invalid()).isEqualTo(1);
+		assertThat(result.removalSkipped()).isTrue();
+		assertThat(evidenceSources()).containsExactlyInAnyOrder("KTO", "KTO");
+		assertThat(placeCount()).isEqualTo(2);
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT conditions FROM place_pet_evidence WHERE source = 'KTO' AND source_record_id = 'k1'",
+				String.class))
+			.isEqualTo("목줄 착용");
+	}
+
+	@Test
+	void 목록_조회가_실패하면_작업만_실패하고_근거는_지우지_않는다() {
+		importService.importFrom(FakeSource.returning(kto("k1", "알파카페", at(0)), kto("k2", "베타공원", at(1)))
+			.as(PetDataSource.KTO), ImportTrigger.SCHEDULED);
+		FakeSource failing = FakeSource.of(() -> {
+			throw new KtoApiException("quota");
+		}).as(PetDataSource.KTO);
+
+		ImportJobResult result = importService.importFrom(failing, ImportTrigger.SCHEDULED).orElseThrow();
+
+		assertThat(result.status()).isEqualTo("FAILED");
+		assertThat(evidenceSources()).containsExactlyInAnyOrder("KTO", "KTO");
+		assertThat(placeCount()).isEqualTo(2);
 	}
 
 	@Test
@@ -826,7 +943,7 @@ class PlaceImportServiceIntegrationTest {
 		FakeSource source = FakeSource.of(() -> {
 			fetched.set(true);
 			return new FetchedPlaces(List.of(), Set.of(), 0, 0, 0);
-		});
+		}).as(PetDataSource.KTO);
 
 		ImportJobResult result = importService.importFrom(source, ImportTrigger.STARTUP).orElseThrow();
 
@@ -863,6 +980,16 @@ class PlaceImportServiceIntegrationTest {
 	private static ImportedPlace kcisa(String recordId, String name, Location location, String conditions) {
 		return new ImportedPlace(new PlaceName(name), PlaceCategory.CULTURE, null, location, false,
 				PetPolicyEvidence.of(PetDataSource.KCISA, new SourceRecordId(recordId), Set.of(PetType.DOG),
+						AccompanyScope.ALL_AREAS, null, conditions, null, VERIFIED_ON));
+	}
+
+	private static ImportedPlace kto(String recordId, String name, Location location) {
+		return kto(recordId, name, location, null);
+	}
+
+	private static ImportedPlace kto(String recordId, String name, Location location, String conditions) {
+		return new ImportedPlace(new PlaceName(name), PlaceCategory.CULTURE, null, location, false,
+				PetPolicyEvidence.of(PetDataSource.KTO, new SourceRecordId(recordId), Set.of(PetType.DOG),
 						AccompanyScope.ALL_AREAS, null, conditions, null, VERIFIED_ON));
 	}
 
@@ -909,6 +1036,11 @@ class PlaceImportServiceIntegrationTest {
 
 		boolean available = true;
 
+		PetDataSource dataSource = PetDataSource.KCISA;
+
+		/** 마지막 fetch 호출이 받은 knownVerifiedOn */
+		Map<String, LocalDate> receivedKnown;
+
 		private final Supplier<FetchedPlaces> fetcher;
 
 		private FakeSource(Supplier<FetchedPlaces> fetcher) {
@@ -917,6 +1049,11 @@ class PlaceImportServiceIntegrationTest {
 
 		static FakeSource of(Supplier<FetchedPlaces> fetcher) {
 			return new FakeSource(fetcher);
+		}
+
+		FakeSource as(PetDataSource source) {
+			this.dataSource = source;
+			return this;
 		}
 
 		static FakeSource returning(ImportedPlace... places) {
@@ -928,7 +1065,7 @@ class PlaceImportServiceIntegrationTest {
 
 		@Override
 		public PetDataSource source() {
-			return PetDataSource.KCISA;
+			return dataSource;
 		}
 
 		@Override
@@ -937,7 +1074,8 @@ class PlaceImportServiceIntegrationTest {
 		}
 
 		@Override
-		public FetchedPlaces fetch() {
+		public FetchedPlaces fetch(Map<String, LocalDate> knownVerifiedOn) {
+			receivedKnown = knownVerifiedOn;
 			return fetcher.get();
 		}
 

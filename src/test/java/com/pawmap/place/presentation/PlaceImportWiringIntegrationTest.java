@@ -16,7 +16,7 @@ import com.pawmap.place.application.KakaoPlaceLinkService;
  * service-key 가 비어 있어(build.gradle) 실제 API 는 호출되지 않는다.
  */
 @Import(TestcontainersConfiguration.class)
-@SpringBootTest(properties = "pawmap.kcisa.import.enabled=true")
+@SpringBootTest(properties = { "pawmap.kcisa.import.enabled=true", "pawmap.kto.import.enabled=true" })
 class PlaceImportWiringIntegrationTest {
 
 	@Autowired

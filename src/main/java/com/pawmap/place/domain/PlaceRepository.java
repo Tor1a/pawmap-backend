@@ -1,6 +1,8 @@
 package com.pawmap.place.domain;
 
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -34,6 +36,11 @@ public interface PlaceRepository {
 	 * 출처의 근거가 가리키는 원본 레코드 ID 를 모두 읽는다. 원본에서 사라진 레코드를 찾는 데 쓴다.
 	 */
 	Set<String> findSourceRecordIds(PetDataSource source);
+
+	/**
+	 * 출처의 근거가 가리키는 원본 레코드 ID 와 그 근거의 확인일을 읽는다. 바뀌지 않은 레코드를 건너뛰는 데 쓴다.
+	 */
+	Map<String, LocalDate> findVerifiedOnBySourceRecordId(PetDataSource source);
 
 	/**
 	 * 카카오 장소 연결 상태가 같은 장소 id 를 id 오름차순으로 읽는다.
