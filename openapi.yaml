@@ -279,6 +279,27 @@ paths:
               schema: { $ref: '#/components/schemas/PlaceSubmissionResult' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/reports:
+    post:
+      summary: 장소·리뷰 신고
+      description: |
+        회원 제보 장소(근거가 모두 USER)와 리뷰를 신고한다. 공공데이터 장소, 숨긴·은퇴한 대상, 없는 대상은 404.
+        자기가 제보한 장소·쓴 리뷰는 403. 한 회원은 한 대상을 한 번만 신고한다(409).
+        서로 다른 회원 3명이 신고하면 대상을 숨긴다: 숨긴 장소는 목록·상세(404)에서, 숨긴 리뷰는 장소 리뷰 목록·요약에서 빠진다.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReportRequest' }
+      responses:
+        '201': { description: 신고됨 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
 components:
   securitySchemes:
     bearerAuth:
@@ -495,6 +516,17 @@ components:
       properties:
         placeId: { type: integer, format: int64 }
         linkedToExisting: { type: boolean, description: 같은 장소가 있어 새로 만들지 않고 연결했는지 }
+    ReportRequest:
+      type: object
+      required: [targetType, targetId, reason]
+      properties:
+        targetType: { type: string, enum: [PLACE, REVIEW] }
+        targetId: { type: integer, format: int64, minimum: 1 }
+        reason:
+          type: string
+          enum: [NOT_EXIST, PETS_NOT_ALLOWED, DUPLICATE, ABUSIVE, ADVERTISEMENT, UNRELATED, OTHER]
+          description: 'PLACE: NOT_EXIST(없는 곳), PETS_NOT_ALLOWED(동반 불가), DUPLICATE(중복), OTHER / REVIEW: ABUSIVE(욕설·비방), ADVERTISEMENT(광고), UNRELATED(관계없는 내용), OTHER. 대상과 맞지 않으면 400'
+        memo: { type: string, description: '선택. 앞뒤 공백 제거·연속 공백을 하나로 줄인 뒤 200자 이하. 생략·공백뿐이면 메모 없음' }
     ProblemDetail:
       description: RFC 9457 Problem Details
       type: object

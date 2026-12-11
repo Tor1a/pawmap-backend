@@ -128,6 +128,7 @@ public final class ReviewTestSupport {
 	}
 
 	public void cleanUp() {
+		memberIds.forEach(id -> jdbcTemplate.update("DELETE FROM report WHERE reporter_id = ?", id));
 		memberIds.forEach(id -> jdbcTemplate.update("DELETE FROM review WHERE member_id = ?", id));
 		placeIds.forEach(id -> jdbcTemplate.update("DELETE FROM review WHERE place_id = ?", id));
 		placeIds.forEach(id -> jdbcTemplate.update("DELETE FROM place WHERE id = ?", id));
