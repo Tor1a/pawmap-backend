@@ -37,6 +37,7 @@ import static org.hamcrest.Matchers.hasKey;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -96,6 +97,24 @@ class PlaceApiIntegrationTest {
 				.param("petType", "CAT"))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$[*].name", contains("고양이 카페")));
+	}
+
+	@Test
+	void placesArePublic() throws Exception {
+		Place place = save("공개 카페", null, 37.5670, 126.9780, PetType.DOG);
+
+		// 보안 설정이 들어와도 장소 조회는 토큰 없이 된다 (만료·위조 토큰을 보내도 무시)
+		mockMvc.perform(get("/api/places").param("lat", "37.5665").param("lng", "126.9780"))
+			.andExpect(status().isOk());
+		mockMvc.perform(get("/api/places/{id}", place.id().orElseThrow().value()))
+			.andExpect(status().isOk());
+		mockMvc
+			.perform(get("/api/places").param("lat", "37.5665")
+				.param("lng", "126.9780")
+				.header("Authorization", "Bearer expired-or-forged"))
+			.andExpect(status().isOk());
+		mockMvc.perform(head("/api/places").param("lat", "37.5665").param("lng", "126.9780"))
+			.andExpect(status().isOk());
 	}
 
 	@Test
