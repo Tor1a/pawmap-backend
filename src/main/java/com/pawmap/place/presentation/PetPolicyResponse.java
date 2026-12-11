@@ -30,6 +30,7 @@ record PetPolicyResponse(String source, String sourceName, String scope, List<St
 		return switch (source) {
 			case "KTO" -> "한국관광공사";
 			case "KCISA" -> "한국문화정보원";
+			case "MFDS" -> "식품의약품안전처";
 			default -> throw new IllegalStateException("표시 이름이 정의되지 않은 출처: " + source);
 		};
 	}
