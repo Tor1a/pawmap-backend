@@ -42,19 +42,19 @@ public class PlaceQueryService {
 			throw new PlaceNotFoundException(id);
 		}
 		return placeRepository.findById(new PlaceId(id))
-			.filter(place -> !place.isRetired())
+			.filter(Place::isActive)
 			.map(PlaceResult::from)
 			.orElseThrow(() -> new PlaceNotFoundException(id));
 	}
 
 	/**
-	 * 장소가 있고 은퇴하지 않았는지. 다른 컨텍스트(리뷰)가 장소를 볼 수 있는지 확인하는 데 쓴다.
+	 * 장소가 있고 보이는지(은퇴·숨김이 아닌지). 다른 컨텍스트(리뷰)가 장소를 볼 수 있는지 확인하는 데 쓴다.
 	 */
 	public boolean isVisible(long placeId) {
 		if (!PlaceId.isValid(placeId)) {
 			return false;
 		}
-		return placeRepository.findById(new PlaceId(placeId)).filter(place -> !place.isRetired()).isPresent();
+		return placeRepository.findById(new PlaceId(placeId)).filter(Place::isActive).isPresent();
 	}
 
 }

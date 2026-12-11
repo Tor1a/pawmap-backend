@@ -200,4 +200,54 @@ class PlaceMatcherTest {
 						AccompanyScope.ALL_AREAS, null, null, null, LocalDate.of(2024, 1, 1))));
 	}
 
+	@Test
+	void submissionMatchesPlaceWithSameSource() {
+		Place submitted = userPlace("멍멍카페", north(30));
+
+		assertThat(matcher.findSubmissionMatch(new PlaceName("멍멍카페"), HERE, List.of(submitted))).containsSame(submitted);
+	}
+
+	@Test
+	void submissionMatchesSpacingVariant() {
+		Place submitted = userPlace("멍멍 카페", north(50));
+
+		assertThat(matcher.findSubmissionMatch(new PlaceName("멍멍카페"), HERE, List.of(submitted))).containsSame(submitted);
+	}
+
+	@Test
+	void submissionPrefersActiveOverNearerRetired() {
+		Place retired = place("남이섬", north(10), PetDataSource.KCISA);
+		retired.retire();
+		Place active = place("남이섬", north(80), PetDataSource.KTO);
+
+		assertThat(matcher.findSubmissionMatch(new PlaceName("남이섬"), HERE, List.of(retired, active))).containsSame(active);
+	}
+
+	@Test
+	void submissionRevivesRetiredWhenNoActive() {
+		Place retired = place("남이섬", north(10), PetDataSource.KCISA);
+		retired.retire();
+
+		assertThat(matcher.findSubmissionMatch(new PlaceName("남이섬"), HERE, List.of(retired))).containsSame(retired);
+	}
+
+	@Test
+	void submissionSkipsHidden() {
+		Place hidden = userPlace("멍멍카페", north(10));
+		hidden.hide();
+
+		assertThat(matcher.findSubmissionMatch(new PlaceName("멍멍카페"), HERE, List.of(hidden))).isEmpty();
+	}
+
+	@Test
+	void submissionIgnoresDifferentNameOrFarPlace() {
+		assertThat(matcher.findSubmissionMatch(new PlaceName("멍멍카페"), HERE,
+				List.of(userPlace("냥냥카페", north(10)), userPlace("멍멍카페", north(150)))))
+			.isEmpty();
+	}
+
+	private static Place userPlace(String name, Location location) {
+		return place(name, location, PetDataSource.USER);
+	}
+
 }

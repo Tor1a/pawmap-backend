@@ -34,7 +34,7 @@ class JdbcReviewQueries implements ReviewQueries {
 				SELECT id, place_id, member_id, with_dog, with_cat, size_small, size_medium, size_large,
 				       visited_area, revisit, comment, created_at, updated_at
 				FROM review
-				WHERE place_id = :placeId
+				WHERE place_id = :placeId AND NOT hidden
 				ORDER BY created_at DESC, id DESC
 				LIMIT :limit OFFSET :offset
 				""", new MapSqlParameterSource().addValue("placeId", placeId)
@@ -44,7 +44,7 @@ class JdbcReviewQueries implements ReviewQueries {
 
 	@Override
 	public long count(long placeId) {
-		Long count = jdbc.queryForObject("SELECT count(*) FROM review WHERE place_id = :placeId",
+		Long count = jdbc.queryForObject("SELECT count(*) FROM review WHERE place_id = :placeId AND NOT hidden",
 				new MapSqlParameterSource("placeId", placeId), Long.class);
 		return count == null ? 0 : count;
 	}
@@ -68,7 +68,7 @@ class JdbcReviewQueries implements ReviewQueries {
 				       SUM(CASE WHEN visited_area = 'PARTIAL' THEN 1 ELSE 0 END) AS partial,
 				       SUM(CASE WHEN revisit THEN 1 ELSE 0 END) AS revisit_count
 				FROM review
-				WHERE place_id = ANY(:ids)
+				WHERE place_id = ANY(:ids) AND NOT hidden
 				GROUP BY place_id
 				""", new MapSqlParameterSource("ids", placeIds.toArray(Long[]::new)), (ResultSet rs) -> {
 			result.put(rs.getLong("place_id"),

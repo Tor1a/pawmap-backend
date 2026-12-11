@@ -7,6 +7,7 @@ import java.util.Optional;
 import java.util.Set;
 
 import jakarta.persistence.Column;
+import org.hibernate.annotations.DynamicUpdate;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -19,6 +20,8 @@ import jakarta.persistence.Table;
  * 장소 리뷰 (애그리거트 루트). 회원 한 명이 장소 하나에 리뷰 하나를 쓴다 (유일성은 저장소 제약).
  * 다른 애그리거트(장소, 회원)는 ID로만 참조한다.
  */
+// 작성자 수정과 신고 숨김이 동시에 일어나도 서로의 컬럼(본문 ↔ hidden)을 덮어쓰지 않도록 바뀐 컬럼만 UPDATE 한다.
+@DynamicUpdate
 @Entity
 @Table(name = "review")
 public class Review {
@@ -58,6 +61,10 @@ public class Review {
 	@Column(name = "comment", length = ReviewComment.MAX_LENGTH)
 	private String comment;
 
+	/** 신고가 쌓여 숨겼는지. 숨긴 리뷰는 작성자에게만 보인다 */
+	@Column(name = "hidden", nullable = false)
+	private boolean hidden;
+
 	@Column(name = "created_at", nullable = false, updatable = false)
 	private Instant createdAt;
 
@@ -86,6 +93,15 @@ public class Review {
 		Objects.requireNonNull(now, "now");
 		apply(checks, comment);
 		this.updatedAt = now;
+	}
+
+	/** 신고가 쌓인 리뷰를 숨긴다. 이미 숨겼으면 그대로 둔다(같은 이벤트가 다시 와도 무해하게). 수정해도 숨김은 유지된다. */
+	public void hide() {
+		this.hidden = true;
+	}
+
+	public boolean isHidden() {
+		return hidden;
 	}
 
 	public boolean isWrittenBy(MemberId candidate) {

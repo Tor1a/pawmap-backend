@@ -364,4 +364,16 @@ class ReviewWriteApiIntegrationTest {
 		return Instant.parse(JsonPath.read(result.getResponse().getContentAsString(), path));
 	}
 
+	@Test
+	void authorCanEditHiddenReviewAndItStaysHidden() throws Exception {
+		long place = support.place();
+		long author = support.member("작성자");
+		long review = reviewId(write(author, place, DOG_REVIEW).andReturn());
+		support.hideReview(review);
+
+		edit(author, review, CAT_REVIEW).andExpect(status().isOk()).andExpect(jsonPath("$.hidden").value(true));
+
+		assertThat(support.isReviewHidden(review)).isTrue();
+	}
+
 }

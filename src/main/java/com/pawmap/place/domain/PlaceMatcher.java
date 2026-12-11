@@ -89,12 +89,32 @@ public final class PlaceMatcher {
 
 	private static boolean isEligible(Place candidate, PetDataSource source, Set<SourceRecordId> retiring,
 			Set<String> seenRecordIds) {
+		if (candidate.isHidden()) {
+			return false;
+		}
 		if (candidate.isRetired()) {
 			return candidate.petPolicies()
 				.stream()
 				.noneMatch(p -> p.source() == source && seenRecordIds.contains(p.sourceRecordId().value()));
 		}
 		return !candidate.hasEvidenceFromExcept(source, retiring);
+	}
+
+	/**
+	 * 회원 제보와 같은 장소를 찾는다. 출처 규칙 없이 같은 이름·100m 만 본다: 같은 곳을 두 번째 회원이 제보하면 이미
+	 * USER 근거가 있는 장소에 연결해야 하기 때문이다. 숨긴 장소는 후보가 아니다.
+	 * @param nearestFirst 가까운 순으로 정렬한 후보 (은퇴한 장소 포함)
+	 * @return 맞는 후보 중 가장 가까운 ACTIVE 장소, 없으면 가장 가까운 은퇴한 장소
+	 */
+	public Optional<Place> findSubmissionMatch(PlaceName name, Location location, List<Place> nearestFirst) {
+		List<Place> matches = nearestFirst.stream()
+			.filter(candidate -> !candidate.isHidden())
+			.filter(candidate -> isSamePlace(name, location, candidate.name(), candidate.location()))
+			.toList();
+		return matches.stream()
+			.filter(Place::isActive)
+			.findFirst()
+			.or(() -> matches.stream().findFirst());
 	}
 
 	/**
