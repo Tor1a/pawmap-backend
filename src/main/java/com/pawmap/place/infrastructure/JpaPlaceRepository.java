@@ -58,6 +58,11 @@ class JpaPlaceRepository implements PlaceRepository {
 	}
 
 	@Override
+	public List<Place> findNearbyIncludingRetired(Location center, SearchRadius radius) {
+		return loadInOrder(jpaRepository.findIdsWithinIncludingRetired(center.lat(), center.lng(), radius.meters()));
+	}
+
+	@Override
 	public Optional<Place> findBySourceRecord(PetDataSource source, SourceRecordId sourceRecordId) {
 		return jpaRepository.findBySourceRecord(source, sourceRecordId.value());
 	}

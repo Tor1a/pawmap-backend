@@ -31,7 +31,7 @@ import jakarta.persistence.Table;
  * <p>
  * 불변식
  * <ul>
- * <li>출처별 동반 근거({@link PetPolicyEvidence})가 최소 하나 있다. 근거가 모두 사라질 장소는 삭제한다.</li>
+ * <li>출처별 동반 근거({@link PetPolicyEvidence})가 최소 하나 있다. 공공데이터에서 빠져 근거가 사라질 장소는 삭제하지 않고 은퇴(RETIRED)시킨다.</li>
  * <li>같은 출처 레코드(source, sourceRecordId)의 근거는 하나뿐이다.</li>
  * <li>허용 반려동물은 모든 근거의 허용 반려동물 합집합이다. 반경 검색이 이 값을 쓰므로 근거가 바뀔 때마다 다시
  * 계산한다.</li>
@@ -78,6 +78,10 @@ public class Place {
 	@OneToMany(cascade = CascadeType.ALL, orphanRemoval = true)
 	@JoinColumn(name = "place_id", nullable = false, updatable = false)
 	private Set<PetPolicyEvidence> evidences = new HashSet<>();
+
+	@Enumerated(EnumType.STRING)
+	@Column(name = "status", nullable = false, length = 16)
+	private PlaceStatus status = PlaceStatus.ACTIVE;
 
 	@Enumerated(EnumType.STRING)
 	@Column(name = "kakao_link_status", nullable = false, length = 20)
@@ -140,7 +144,7 @@ public class Place {
 	 * 출처 레코드의 근거를 제거한다.
 	 * <p>
 	 * 근거가 모두 사라진 장소는 존재할 수 없으므로 마지막 근거는 제거할 수 없다. 호출하는 쪽은
-	 * {@link #isOnlyEvidence} 로 먼저 확인하고, 마지막 근거라면 장소를 삭제한다.
+	 * {@link #isOnlyEvidence} 로 먼저 확인하고, 마지막 근거라면 장소를 은퇴시킨다({@link #retire}).
 	 * @throws IllegalArgumentException 해당 근거가 없을 때
 	 * @throws IllegalStateException 마지막 근거일 때
 	 */
@@ -148,10 +152,51 @@ public class Place {
 		PetPolicyEvidence target = findEvidence(source, sourceRecordId).orElseThrow(
 				() -> new IllegalArgumentException("근거가 없습니다: " + source + "/" + sourceRecordId.value()));
 		if (evidences.size() == 1) {
-			throw new IllegalStateException("마지막 근거는 제거할 수 없습니다. 근거가 모두 사라진 장소는 삭제해야 합니다");
+			throw new IllegalStateException("마지막 근거는 제거할 수 없습니다. 근거가 모두 사라진 장소는 은퇴시켜야 합니다");
 		}
 		evidences.remove(target);
 		recalculateAllowedPets();
+	}
+
+	/**
+	 * 장소를 은퇴시킨다. 근거는 그대로 둔다(되살릴 때 쓰이는 "남은 근거").
+	 * @throws IllegalStateException 이미 은퇴했을 때
+	 */
+	public void retire() {
+		if (status == PlaceStatus.RETIRED) {
+			throw new IllegalStateException("이미 은퇴한 장소입니다");
+		}
+		this.status = PlaceStatus.RETIRED;
+	}
+
+	/**
+	 * 은퇴한 장소를 되살린다. 같은 레코드의 근거가 남아 있으면 그 근거를 새 내용으로 갱신하고 같은 출처의 다른 남은
+	 * 근거는 지운다. 없으면 같은 출처의 남은 근거만 지우고 새 근거를 더한다. 다른 출처의 남은 근거는 그 출처가 다음에
+	 * 레코드 ID 로 다시 붙거나 정리할 수 있도록 남겨 둔다.
+	 * @throws IllegalStateException 은퇴한 장소가 아닐 때
+	 */
+	public void revive(PetPolicyEvidence evidence) {
+		Objects.requireNonNull(evidence, "evidence");
+		if (status != PlaceStatus.RETIRED) {
+			throw new IllegalStateException("은퇴한 장소만 되살릴 수 있습니다");
+		}
+		findEvidence(evidence.source(), evidence.sourceRecordId()).ifPresentOrElse(existing -> {
+			evidences.removeIf(e -> e != existing && e.source() == evidence.source());
+			existing.updateFrom(evidence);
+		}, () -> {
+			evidences.removeIf(e -> e.source() == evidence.source());
+			evidences.add(evidence.copy());
+		});
+		this.status = PlaceStatus.ACTIVE;
+		recalculateAllowedPets();
+	}
+
+	public boolean isRetired() {
+		return status == PlaceStatus.RETIRED;
+	}
+
+	public PlaceStatus status() {
+		return status;
 	}
 
 	/**
@@ -162,7 +207,7 @@ public class Place {
 	}
 
 	/**
-	 * 이 출처 레코드의 근거가 장소의 유일한 근거인지. {@code true} 면 그 근거를 없앨 때 장소를 삭제해야 한다.
+	 * 이 출처 레코드의 근거가 장소의 유일한 근거인지. {@code true} 면 그 근거를 없앨 때 장소를 은퇴시켜야 한다.
 	 */
 	public boolean isOnlyEvidence(PetDataSource source, SourceRecordId sourceRecordId) {
 		return evidences.size() == 1 && hasEvidence(source, sourceRecordId);
