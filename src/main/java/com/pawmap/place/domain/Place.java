@@ -9,11 +9,13 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
+import org.hibernate.annotations.DynamicUpdate;
 import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
@@ -39,6 +41,8 @@ import jakarta.persistence.Table;
  * 아닐 때만 있다.</li>
  * </ul>
  */
+// 가져오기·카카오 연결과 신고 숨김이 동시에 일어나도 서로의 컬럼(status ↔ 나머지)을 덮어쓰지 않도록 바뀐 컬럼만 UPDATE 한다.
+@DynamicUpdate
 @Entity
 @Table(name = "place")
 public class Place {
@@ -82,6 +86,10 @@ public class Place {
 	@Enumerated(EnumType.STRING)
 	@Column(name = "status", nullable = false, length = 16)
 	private PlaceStatus status = PlaceStatus.ACTIVE;
+
+	/** 제보한 회원 ID. 공공데이터로 생긴 장소는 없다 */
+	@Column(name = "submitted_by")
+	private Long submittedBy;
 
 	@Enumerated(EnumType.STRING)
 	@Column(name = "kakao_link_status", nullable = false, length = 20)
@@ -128,6 +136,25 @@ public class Place {
 	public static Place register(PlaceName name, PlaceCategory category, Address address, Location location,
 			boolean petDedicated, Collection<PetPolicyEvidence> evidences) {
 		return new Place(name, category, address, location, petDedicated, evidences);
+	}
+
+	/**
+	 * 회원이 제보한 장소를 만든다. 주소는 없고 반려동물 전용 장소가 아니다.
+	 * @param userEvidence 출처가 {@link PetDataSource#USER} 인 근거
+	 * @param submittedBy 제보한 회원 ID
+	 */
+	public static Place submit(PlaceName name, PlaceCategory category, Location location, PetPolicyEvidence userEvidence,
+			long submittedBy) {
+		Objects.requireNonNull(userEvidence, "userEvidence");
+		if (userEvidence.source() != PetDataSource.USER) {
+			throw new IllegalArgumentException("제보 장소의 근거는 USER 출처여야 합니다: " + userEvidence.source());
+		}
+		if (submittedBy <= 0) {
+			throw new IllegalArgumentException("제보자 ID 는 양수여야 합니다: " + submittedBy);
+		}
+		Place place = new Place(name, category, null, location, false, List.of(userEvidence));
+		place.submittedBy = submittedBy;
+		return place;
 	}
 
 	/**
@@ -189,6 +216,57 @@ public class Place {
 		});
 		this.status = PlaceStatus.ACTIVE;
 		recalculateAllowedPets();
+	}
+
+	/**
+	 * 은퇴한 장소를 회원 제보로 되살린다. 제보자가 없던 장소(공공데이터로 생긴 장소)면 이 회원을 제보자로 기록한다 — 남은
+	 * 공공 근거가 나중에 빠져 제보 근거만 남아도 신고·자기 제보 확인이 되도록.
+	 * @param userEvidence 출처가 {@link PetDataSource#USER} 인 근거
+	 * @throws IllegalStateException 은퇴한 장소가 아닐 때
+	 */
+	public void reviveBySubmission(PetPolicyEvidence userEvidence, long submittedBy) {
+		Objects.requireNonNull(userEvidence, "userEvidence");
+		if (userEvidence.source() != PetDataSource.USER) {
+			throw new IllegalArgumentException("제보 근거는 USER 출처여야 합니다: " + userEvidence.source());
+		}
+		if (submittedBy <= 0) {
+			throw new IllegalArgumentException("제보자 ID 는 양수여야 합니다: " + submittedBy);
+		}
+		revive(userEvidence);
+		if (this.submittedBy == null) {
+			this.submittedBy = submittedBy;
+		}
+	}
+
+	/**
+	 * 신고가 쌓인 장소를 숨긴다. 이미 숨겼거나 은퇴한 장소는 그대로 둔다(같은 이벤트가 다시 와도 무해하게).
+	 */
+	public void hide() {
+		if (status == PlaceStatus.ACTIVE) {
+			this.status = PlaceStatus.HIDDEN;
+		}
+	}
+
+	public boolean isActive() {
+		return status == PlaceStatus.ACTIVE;
+	}
+
+	public boolean isHidden() {
+		return status == PlaceStatus.HIDDEN;
+	}
+
+	/**
+	 * 제보한 회원 ID. 공공데이터로 생긴 장소는 비어 있다.
+	 */
+	public OptionalLong submittedBy() {
+		return submittedBy == null ? OptionalLong.empty() : OptionalLong.of(submittedBy);
+	}
+
+	/**
+	 * 근거가 모두 회원 제보인지 (공공데이터 근거가 하나도 없는지).
+	 */
+	public boolean isUserSubmittedOnly() {
+		return evidences.stream().allMatch(e -> e.source() == PetDataSource.USER);
 	}
 
 	public boolean isRetired() {

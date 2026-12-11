@@ -298,6 +298,34 @@ class PlaceApiIntegrationTest {
 	}
 
 	@Test
+	void 회원_제보_장소는_userSubmitted가_true이고_출처_표시_이름은_사용자_제보() throws Exception {
+		Place submitted = saveAndClear(Place.submit(new PlaceName("제보 카페"), PlaceCategory.CAFE,
+				new Location(37.5670, 126.9780), PlaceFixtures.evidence(PetDataSource.USER, "u-1", PetType.DOG), 7L));
+		Place publicPlace = save("공공 공원", null, 37.5671, 126.9780, PetType.DOG);
+
+		mockMvc.perform(get("/api/places/{id}", submitted.id().orElseThrow().value()))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.userSubmitted").value(true))
+			.andExpect(jsonPath("$.petPolicies[0].source").value("USER"))
+			.andExpect(jsonPath("$.petPolicies[0].sourceName").value("사용자 제보"));
+		mockMvc.perform(get("/api/places/{id}", publicPlace.id().orElseThrow().value()))
+			.andExpect(jsonPath("$.userSubmitted").value(false));
+	}
+
+	@Test
+	void 숨긴_장소는_상세_404이고_반경_검색에_없다() throws Exception {
+		Place place = Place.submit(new PlaceName("숨긴 카페"), PlaceCategory.CAFE, new Location(37.5670, 126.9780),
+				PlaceFixtures.evidence(PetDataSource.USER, "u-2", PetType.DOG), 7L);
+		place.hide();
+		long id = saveAndClear(place).id().orElseThrow().value();
+
+		mockMvc.perform(get("/api/places/{id}", id)).andExpect(status().isNotFound());
+		mockMvc.perform(get("/api/places").param("lat", "37.5665").param("lng", "126.9780"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$[*].name", not(org.hamcrest.Matchers.hasItem("숨긴 카페"))));
+	}
+
+	@Test
 	void 반려동물_전용이_아닌_장소는_petDedicated가_false() throws Exception {
 		Place place = save("공원", null, 37.5670, 126.9780, PetType.DOG);
 

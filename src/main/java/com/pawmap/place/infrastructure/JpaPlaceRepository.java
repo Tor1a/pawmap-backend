@@ -27,6 +27,9 @@ class JpaPlaceRepository implements PlaceRepository {
 
 	private final PlaceJpaRepository jpaRepository;
 
+	/** advisory lock 네임스페이스. 신고(report)의 잠금과 겹치지 않게 다른 classId 를 쓴다. */
+	static final int SUBMISSION_LOCK_CLASS = 1001;
+
 	JpaPlaceRepository(PlaceJpaRepository jpaRepository) {
 		this.jpaRepository = jpaRepository;
 	}
@@ -109,6 +112,11 @@ class JpaPlaceRepository implements PlaceRepository {
 			.stream()
 			.collect(Collectors.toMap(p -> p.id().orElseThrow().value(), Function.identity()));
 		return orderedIds.stream().map(byId::get).filter(Objects::nonNull).toList();
+	}
+
+	@Override
+	public void lockForSubmission() {
+		jpaRepository.advisoryXactLock(SUBMISSION_LOCK_CLASS, 0);
 	}
 
 }

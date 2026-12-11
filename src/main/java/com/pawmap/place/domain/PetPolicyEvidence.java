@@ -90,6 +90,16 @@ public class PetPolicyEvidence {
 				verifiedOn);
 	}
 
+	/**
+	 * 회원 제보 근거를 만든다. 동반 범위는 제보한 동반 구역에서 정하고, 크기·조건·요금 문구는 없다.
+	 * @param verifiedOn 제보 날짜
+	 */
+	public static PetPolicyEvidence userSubmitted(SourceRecordId sourceRecordId, Set<PetType> allowedPets,
+			SubmittedVisitArea visitArea, LocalDate verifiedOn) {
+		Objects.requireNonNull(visitArea, "visitArea");
+		return of(PetDataSource.USER, sourceRecordId, allowedPets, visitArea.scope(), null, null, null, verifiedOn);
+	}
+
 	private static Set<PetType> requireAtLeastOnePet(Set<PetType> pets) {
 		if (pets == null || pets.isEmpty()) {
 			throw new IllegalArgumentException("근거의 허용 반려동물은 최소 하나 이상이어야 합니다");

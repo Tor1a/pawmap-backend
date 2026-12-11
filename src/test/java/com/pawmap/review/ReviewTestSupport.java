@@ -10,6 +10,9 @@ import com.pawmap.member.domain.MemberId;
 import com.pawmap.member.domain.MemberRole;
 import com.pawmap.place.domain.Location;
 import com.pawmap.place.domain.PetType;
+import com.pawmap.place.domain.PetDataSource;
+import com.pawmap.place.domain.PlaceCategory;
+import com.pawmap.place.domain.PlaceName;
 import com.pawmap.place.domain.Place;
 import com.pawmap.place.domain.PlaceFixtures;
 import com.pawmap.place.domain.PlaceId;
@@ -72,6 +75,41 @@ public final class ReviewTestSupport {
 		return id;
 	}
 
+	/** 이름·위치를 정해 보이는 공공데이터(KTO) 장소를 저장한다. */
+	public long place(String name, Location location) {
+		Long id = transaction.execute(status -> placeRepository
+			.save(PlaceFixtures.place(name, null, location, PetType.DOG))
+			.id()
+			.orElseThrow()
+			.value());
+		placeIds.add(id);
+		return id;
+	}
+
+	/** 회원이 제보한(USER 근거만 있는) 보이는 장소를 저장한다. */
+	public long userPlace(long submitterId) {
+		Long id = transaction.execute(status -> placeRepository
+			.save(Place.submit(new PlaceName("제보 장소"), PlaceCategory.CAFE, new Location(37.5665, 126.9780),
+					PlaceFixtures.evidence(PetDataSource.USER, PlaceFixtures.uniqueRecordId(), PetType.DOG),
+					submitterId))
+			.id()
+			.orElseThrow()
+			.value());
+		placeIds.add(id);
+		return id;
+	}
+
+	/** 테스트 중 API 로 만들어진 장소도 정리 대상에 넣는다. */
+	public long track(long placeId) {
+		placeIds.add(placeId);
+		return placeId;
+	}
+
+	/** 신고 누적으로 숨긴 것처럼 장소를 숨긴다. */
+	public void hidePlace(long placeId) {
+		jdbcTemplate.update("UPDATE place SET status = 'HIDDEN' WHERE id = ?", placeId);
+	}
+
 	public void retire(long placeId) {
 		transaction.executeWithoutResult(status -> {
 			Place place = placeRepository.findById(new PlaceId(placeId)).orElseThrow();
@@ -80,7 +118,17 @@ public final class ReviewTestSupport {
 		});
 	}
 
+	/** 신고 누적으로 숨긴 것처럼 리뷰를 숨긴다. */
+	public void hideReview(long reviewId) {
+		jdbcTemplate.update("UPDATE review SET hidden = true WHERE id = ?", reviewId);
+	}
+
+	public boolean isReviewHidden(long reviewId) {
+		return Boolean.TRUE.equals(jdbcTemplate.queryForObject("SELECT hidden FROM review WHERE id = ?", Boolean.class, reviewId));
+	}
+
 	public void cleanUp() {
+		memberIds.forEach(id -> jdbcTemplate.update("DELETE FROM report WHERE reporter_id = ?", id));
 		memberIds.forEach(id -> jdbcTemplate.update("DELETE FROM review WHERE member_id = ?", id));
 		placeIds.forEach(id -> jdbcTemplate.update("DELETE FROM review WHERE place_id = ?", id));
 		placeIds.forEach(id -> jdbcTemplate.update("DELETE FROM place WHERE id = ?", id));

@@ -24,6 +24,7 @@ import com.pawmap.review.domain.ReviewRepository;
 import com.pawmap.review.domain.VisitedArea;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -81,6 +82,46 @@ public class ReviewService {
 			throw new DuplicateReviewException(placeId, memberId);
 		}
 		return ReviewResult.of(saved, nickname(memberId));
+	}
+
+	/**
+	 * 체크 항목·한줄평이 규칙에 맞는지만 확인한다. 제보처럼 리뷰를 나중에(이벤트로) 쓰는 흐름이 장소를 만들기 전에 부른다.
+	 * @throws InvalidReviewException 규칙에 맞지 않을 때
+	 */
+	@Transactional(propagation = Propagation.SUPPORTS)
+	public void validate(ReviewCommand command) {
+		toChecks(command);
+		ReviewComment.of(command.comment());
+	}
+
+	/**
+	 * 제보와 함께 보낸 리뷰를 쓴다. 제보 트랜잭션이 커밋된 뒤 새 트랜잭션에서 실행한다. 이 회원의 리뷰가 이미 있으면
+	 * (같은 장소를 다시 제보한 경우) 아무것도 하지 않는다.
+	 * @throws ReviewPlaceNotFoundException 장소가 보이지 않을 때
+	 * @throws InvalidReviewException 체크 항목·한줄평이 규칙에 맞지 않을 때
+	 */
+	@Transactional(propagation = Propagation.REQUIRES_NEW)
+	public void writeForSubmission(long memberId, long placeId, ReviewCommand command) {
+		if (reviewRepository.existsByPlaceAndMember(new PlaceId(placeId), new MemberId(memberId))) {
+			return;
+		}
+		try {
+			write(memberId, placeId, command);
+		}
+		catch (DuplicateReviewException e) {
+			// 동시에 같은 회원이 리뷰를 썼다: 이미 리뷰가 있는 것과 같다
+		}
+	}
+
+	/**
+	 * 신고가 쌓인 리뷰를 숨긴다. 신고 트랜잭션이 커밋된 뒤 새 트랜잭션에서 실행한다. 없으면 무시한다.
+	 */
+	@Transactional(propagation = Propagation.REQUIRES_NEW)
+	public void hide(long reviewId) {
+		if (reviewId <= 0) {
+			return;
+		}
+		reviewRepository.findById(new ReviewId(reviewId)).ifPresent(Review::hide);
 	}
 
 	/**
