@@ -71,12 +71,20 @@ public class PlaceImportService {
 		return runScheduledImport(PetDataSource.KTO);
 	}
 
+	public Optional<ImportJobResult> runScheduledMfdsImport() {
+		return runScheduledImport(PetDataSource.MFDS);
+	}
+
 	public Optional<ImportJobResult> runInitialKcisaImportIfNoEvidence() {
 		return runInitialImportIfNoEvidence(PetDataSource.KCISA);
 	}
 
 	public Optional<ImportJobResult> runInitialKtoImportIfNoEvidence() {
 		return runInitialImportIfNoEvidence(PetDataSource.KTO);
+	}
+
+	public Optional<ImportJobResult> runInitialMfdsImportIfNoEvidence() {
+		return runInitialImportIfNoEvidence(PetDataSource.MFDS);
 	}
 
 	public Optional<ImportJobResult> runScheduledImport(PetDataSource source) {
