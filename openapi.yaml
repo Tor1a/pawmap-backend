@@ -45,7 +45,100 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '502': { $ref: '#/components/responses/BadGateway' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/auth/{provider}/login:
+    post:
+      summary: 소셜 로그인 (인가 코드 교환)
+      description: |
+        제공자 인가 코드로 로그인한다. 처음이면 회원으로 가입시킨다.
+        성공하면 액세스 토큰을 본문으로, 리프레시 토큰을 쿠키로 준다.
+        리프레시 쿠키는 `pawmap_refresh=...; HttpOnly; Path=/api/auth; Max-Age=1209600; SameSite=Lax` (운영은 `Secure` 추가).
+      security: []
+      parameters:
+        - { name: provider, in: path, required: true, description: 대소문자 무시, schema: { type: string, enum: [kakao, naver] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: 로그인 성공
+          headers:
+            Set-Cookie: { $ref: '#/components/headers/RefreshCookie' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/AuthUnavailable' }
+  /api/auth/refresh:
+    post:
+      summary: 액세스 토큰 갱신
+      description: |
+        리프레시 쿠키로 새 액세스 토큰과 새 리프레시 쿠키를 받는다 (쿠키는 매번 바뀐다).
+        이미 쓴 리프레시 토큰을 다시 보내면 그 회원의 리프레시 토큰이 모두 폐기된다.
+        쿠키가 없거나 무효면 401과 함께 쿠키를 지운다 (`Max-Age=0`).
+      security: []
+      parameters:
+        - { name: pawmap_refresh, in: cookie, required: false, schema: { type: string } }
+      responses:
+        '200':
+          description: 갱신 성공
+          headers:
+            Set-Cookie: { $ref: '#/components/headers/RefreshCookie' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginResponse' }
+        '401':
+          description: 리프레시 쿠키가 없거나 무효 (만료·폐기·재사용·정지 회원). 쿠키를 지운다
+          headers:
+            Set-Cookie: { $ref: '#/components/headers/RefreshCookie' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
+        '503': { $ref: '#/components/responses/AuthUnavailable' }
+  /api/auth/logout:
+    post:
+      summary: 로그아웃
+      description: |
+        Bearer 액세스 토큰이 있으면 남은 유효 시간 동안 무효로 두고, 리프레시 쿠키가 있으면 폐기한다.
+        토큰이 없거나 이미 무효여도 204이며 항상 리프레시 쿠키를 지운다 (`Max-Age=0`).
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - { name: pawmap_refresh, in: cookie, required: false, schema: { type: string } }
+      responses:
+        '204':
+          description: 로그아웃 완료
+          headers:
+            Set-Cookie: { $ref: '#/components/headers/RefreshCookie' }
+        '503': { $ref: '#/components/responses/AuthUnavailable' }
+  /api/members/me:
+    get:
+      summary: 내 회원 정보
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MemberSummary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 로그인·갱신 응답의 accessToken (15분). 이 명세에서 security가 없는 엔드포인트는 인증 없이 호출하며, 보내도 무시한다
+  headers:
+    RefreshCookie:
+      description: '리프레시 토큰 쿠키 `pawmap_refresh` (HttpOnly, Path=/api/auth, SameSite=Lax, 운영은 Secure). 발급 시 Max-Age=1209600(14일), 삭제 시 Max-Age=0'
+      schema: { type: string }
   responses:
     BadRequest:
       description: 잘못된 요청 (필수 파라미터 누락, 범위·형식 위반, 정의되지 않은 enum 값)
@@ -64,6 +157,21 @@ components:
           schema: { $ref: '#/components/schemas/ProblemDetail' }
     ServiceUnavailable:
       description: 지명 검색이 설정되지 않음 (API 키 없음)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetail' }
+    Unauthorized:
+      description: 인증 실패 (토큰 없음·만료·무효·로그아웃됨, 소셜 로그인 코드 거부). 인증 저장소 장애로 토큰을 확인할 수 없을 때도 거부한다
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetail' }
+    Forbidden:
+      description: 권한 없음 (정지된 회원 등)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetail' }
+    AuthUnavailable:
+      description: 인증 처리 불가 (소셜 로그인 제공자 미설정·장애, 인증 저장소 장애)
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ProblemDetail' }
@@ -113,6 +221,27 @@ components:
         address: { type: string, description: 'PLACE만. 도로명 주소 우선, 없으면 지번 주소. 없으면 키 생략' }
         lat: { type: number }
         lng: { type: number }
+    LoginRequest:
+      type: object
+      required: [code, redirectUri]
+      properties:
+        code: { type: string, minLength: 1, description: 제공자가 준 인가 코드 }
+        redirectUri: { type: string, minLength: 1, description: 인가 요청에 쓴 redirectUri. 서버 허용 목록과 정확히 일치해야 한다 }
+        state: { type: string, description: 네이버만 필수 (인가 요청에 쓴 state) }
+    LoginResponse:
+      type: object
+      required: [accessToken, expiresIn, member]
+      properties:
+        accessToken: { type: string, description: 'JWT 액세스 토큰. Authorization: Bearer 로 보낸다' }
+        expiresIn: { type: integer, format: int64, description: 액세스 토큰 유효 시간(초). 현재 900 }
+        member: { $ref: '#/components/schemas/MemberSummary' }
+    MemberSummary:
+      type: object
+      required: [id, nickname, role]
+      properties:
+        id: { type: integer, format: int64 }
+        nickname: { type: string }
+        role: { type: string, enum: [USER, ADMIN] }
     ProblemDetail:
       description: RFC 9457 Problem Details
       type: object
