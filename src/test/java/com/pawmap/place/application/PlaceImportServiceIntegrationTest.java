@@ -162,6 +162,57 @@ class PlaceImportServiceIntegrationTest {
 	}
 
 	@Test
+	void mfdsSourceMergesWithExistingPlace() {
+		importService.importFrom(FakeSource.returning(kcisa("cafe", "멍멍카페", NAMI)), ImportTrigger.SCHEDULED);
+		Location fiftyMetersNorth = new Location(NAMI.lat() + 0.00045, NAMI.lng());
+		ImportedPlace mfds = new ImportedPlace(new PlaceName("멍멍카페"), PlaceCategory.CAFE, null, fiftyMetersNorth,
+				false, PetPolicyEvidence.of(PetDataSource.MFDS, new SourceRecordId("멍멍카페|강원특별자치도 춘천시 남산면"),
+						Set.of(PetType.DOG, PetType.CAT), AccompanyScope.UNKNOWN, null, null, null, VERIFIED_ON));
+
+		ImportJobResult result = importService
+			.importFrom(FakeSource.returning(mfds).as(PetDataSource.MFDS), ImportTrigger.SCHEDULED)
+			.orElseThrow();
+
+		assertThat(result.source()).isEqualTo("MFDS");
+		assertThat(result.counts().merged()).isEqualTo(1);
+		assertThat(placeCount()).isEqualTo(1);
+		assertThat(evidenceSources()).containsExactlyInAnyOrder("KCISA", "MFDS");
+		assertThat(jdbcTemplate.queryForList("""
+				SELECT p.pet_type FROM place_pet_evidence_pet p
+				JOIN place_pet_evidence e ON e.id = p.evidence_id
+				WHERE e.source = 'MFDS'""", String.class)).containsExactlyInAnyOrder("DOG", "CAT");
+	}
+
+	/**
+	 * MfdsApiSource 가 조회를 일찍 멈춘 실행의 모양: 알던 레코드는 봤음, 조회 못 한 새 레코드는 제외(깨진 행 0).
+	 * 알던 근거는 남고, 원본에서 사라진 근거는 그대로 지워진다 (조회 중단이 제거를 막지 않는다).
+	 */
+	@Test
+	void mfdsEarlyStopKeepsKnownEvidenceAndDoesNotBlockRemoval() {
+		importService.importFrom(FakeSource
+			.returning(mfds("a|주소", "알파식당", at(0)), mfds("b|주소", "베타식당", at(1)), mfds("gone|주소", "감마식당", at(2)))
+			.as(PetDataSource.MFDS), ImportTrigger.SCHEDULED);
+
+		ImportJobResult result = importService
+			.importFrom(FakeSource.of(() -> new FetchedPlaces(List.of(), Set.of("a|주소", "b|주소"), 8, 6, 0))
+				.as(PetDataSource.MFDS), ImportTrigger.SCHEDULED)
+			.orElseThrow();
+
+		assertThat(result.status()).isEqualTo("SUCCEEDED");
+		assertThat(result.removalSkipped()).isFalse();
+		assertThat(result.counts().invalid()).isZero();
+		assertThat(jdbcTemplate.queryForList("SELECT source_record_id FROM place_pet_evidence WHERE source = 'MFDS'",
+				String.class))
+			.containsExactlyInAnyOrder("a|주소", "b|주소");
+	}
+
+	private static ImportedPlace mfds(String recordId, String name, Location location) {
+		return new ImportedPlace(new PlaceName(name), PlaceCategory.RESTAURANT, null, location, false,
+				PetPolicyEvidence.of(PetDataSource.MFDS, new SourceRecordId(recordId), Set.of(PetType.DOG, PetType.CAT),
+						AccompanyScope.UNKNOWN, null, null, null, VERIFIED_ON));
+	}
+
+	@Test
 	void 같은_출처끼리는_합치지_않는다() {
 		ImportJobResult result = importService
 			.importFrom(FakeSource.returning(kcisa("nami", "남이섬", NAMI), kcisa("museum", "남이섬노래박물관", NAMI)),

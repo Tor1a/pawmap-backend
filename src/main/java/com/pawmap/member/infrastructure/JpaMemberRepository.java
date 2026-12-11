@@ -18,7 +18,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 class JpaMemberRepository implements MemberRepository {
 
-	/** V5__create_member.sql 의 (provider, provider_user_id) 유일 제약. */
+	/** V7__create_member.sql 의 (provider, provider_user_id) 유일 제약. */
 	static final String SOCIAL_ACCOUNT_CONSTRAINT = "uq_member_social_account";
 
 	private final MemberJpaRepository jpaRepository;
