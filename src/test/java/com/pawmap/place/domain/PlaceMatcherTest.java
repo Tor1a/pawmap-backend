@@ -73,7 +73,7 @@ class PlaceMatcherTest {
 		SourceRecordId oldRecord = renamed.petPolicies().get(0).sourceRecordId();
 
 		assertThat(matcher.findSamePlace(new PlaceName("남이섬"), HERE, PetDataSource.KCISA, Set.of(oldRecord),
-				List.of(renamed)))
+				Set.of(), List.of(renamed)))
 			.containsSame(renamed);
 	}
 
@@ -86,7 +86,7 @@ class PlaceMatcherTest {
 		Place other = place("남이섬노래박물관", HERE, PetDataSource.KCISA);
 
 		assertThat(matcher.findSamePlace(new PlaceName("남이섬"), HERE, PetDataSource.KCISA, Set.of(retiring),
-				List.of(mixed, other)))
+				Set.of(), List.of(mixed, other)))
 			.isEmpty();
 	}
 
@@ -131,6 +131,62 @@ class PlaceMatcherTest {
 				List.of(place("냥냥카페", HERE, PetDataSource.KTO), place("남이섬", north(500), PetDataSource.KTO))))
 			.isEmpty();
 		assertThat(matcher.findSamePlace(new PlaceName("남이섬"), HERE, PetDataSource.KCISA, List.of())).isEmpty();
+	}
+
+	@Test
+	void retiredCandidateWithLeftoverFromSameSourceIsEligible() {
+		Place retired = retired("남이섬", PetDataSource.KCISA, "옛|주소");
+
+		assertThat(matcher.findSamePlace(new PlaceName("남이섬"), north(50), PetDataSource.KCISA, Set.of(), Set.of(),
+				List.of(retired)))
+			.containsSame(retired);
+	}
+
+	@Test
+	void retiredCandidateWhoseLeftoverWasSeenIsSkipped() {
+		Place retired = retired("남이섬", PetDataSource.KCISA, "옛|주소");
+
+		assertThat(matcher.findSamePlace(new PlaceName("남이섬"), north(50), PetDataSource.KCISA, Set.of(),
+				Set.of("옛|주소"), List.of(retired)))
+			.isEmpty();
+	}
+
+	@Test
+	void retiredCandidateWithOtherSourceLeftoverIsEligible() {
+		Place retired = retired("남이섬", PetDataSource.KTO, "옛|주소");
+
+		assertThat(matcher.findSamePlace(new PlaceName("남이섬"), north(50), PetDataSource.KCISA, Set.of(),
+				Set.of("옛|주소"), List.of(retired)))
+			.containsSame(retired);
+	}
+
+	@Test
+	void retiredCandidateStillNeedsSameNameWithin100m() {
+		Place retired = retired("남이섬", PetDataSource.KCISA, "옛|주소");
+
+		assertThat(matcher.findSamePlace(new PlaceName("냥냥카페"), north(50), PetDataSource.KCISA, Set.of(), Set.of(),
+				List.of(retired)))
+			.isEmpty();
+		assertThat(matcher.findSamePlace(new PlaceName("남이섬"), north(150), PetDataSource.KCISA, Set.of(), Set.of(),
+				List.of(retired)))
+			.isEmpty();
+	}
+
+	@Test
+	void activeCandidateWinsOverNearerRetiredCandidate() {
+		Place retired = retired("남이섬", PetDataSource.KCISA, "옛|주소");
+		Place active = place("남이섬", north(80), PetDataSource.KTO);
+
+		assertThat(matcher.findSamePlace(new PlaceName("남이섬"), north(10), PetDataSource.KCISA, Set.of(), Set.of(),
+				List.of(retired, active)))
+			.containsSame(active);
+	}
+
+	private static Place retired(String name, PetDataSource source, String recordId) {
+		Place place = Place.register(new PlaceName(name), PlaceCategory.TOURIST_SPOT, null, HERE, false,
+				List.of(evidence(source, new SourceRecordId(recordId))));
+		place.retire();
+		return place;
 	}
 
 	private static PetPolicyEvidence evidence(PetDataSource source, SourceRecordId recordId) {

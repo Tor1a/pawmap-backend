@@ -12,7 +12,7 @@ import jakarta.persistence.Embeddable;
  * @param merged 기존 장소에 근거로 합친 수
  * @param updated 기존 근거를 갱신한 수
  * @param evidenceRemoved 원본에서 사라져 제거한 근거 수
- * @param placesDeleted 근거가 모두 사라져 삭제한 장소 수
+ * @param placesRetired 근거가 모두 사라져 은퇴시킨 장소 수
  * @param invalid 검증에 실패해 건너뛴 행 수
  * @param failed 처리 중 실패한 레코드 수
  */
@@ -23,13 +23,13 @@ public record ImportCounts(@Column(name = "raw_rows", nullable = false) int rawR
 		@Column(name = "merged", nullable = false) int merged,
 		@Column(name = "updated", nullable = false) int updated,
 		@Column(name = "evidence_removed", nullable = false) int evidenceRemoved,
-		@Column(name = "places_deleted", nullable = false) int placesDeleted,
+		@Column(name = "places_retired", nullable = false) int placesRetired,
 		@Column(name = "invalid", nullable = false) int invalid,
 		@Column(name = "failed", nullable = false) int failed) {
 
 	public ImportCounts {
 		if (rawRows < 0 || fetched < 0 || registered < 0 || merged < 0 || updated < 0 || evidenceRemoved < 0
-				|| placesDeleted < 0 || invalid < 0 || failed < 0) {
+				|| placesRetired < 0 || invalid < 0 || failed < 0) {
 			throw new IllegalArgumentException("건수는 음수일 수 없습니다");
 		}
 	}

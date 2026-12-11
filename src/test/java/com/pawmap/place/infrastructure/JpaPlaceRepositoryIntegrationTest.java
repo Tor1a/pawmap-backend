@@ -370,6 +370,32 @@ class JpaPlaceRepositoryIntegrationTest {
 			.containsExactly(notFound.id().orElseThrow());
 	}
 
+	@Test
+	void 은퇴한_장소는_조회에서_빠지고_은퇴_포함_조회와_출처_레코드_조회에는_있다() {
+		Place active = placeRepository.save(Place.register(new PlaceName("활성"), PlaceCategory.CAFE, null, CENTER,
+				false, List.of(PlaceFixtures.evidence(PetDataSource.KTO, "act", PetType.DOG))));
+		Place retired = placeRepository.save(Place.register(new PlaceName("은퇴"), PlaceCategory.CAFE, null, CENTER,
+				false, List.of(PlaceFixtures.evidence(PetDataSource.KTO, "ret", PetType.DOG))));
+		retired.retire();
+		flushAndClear();
+
+		assertThat(names(placeRepository.findNearby(CENTER, new SearchRadius(1000)))).contains("활성")
+			.doesNotContain("은퇴");
+		assertThat(names(placeRepository.findNearbyAllowing(CENTER, new SearchRadius(1000), PetType.DOG)))
+			.contains("활성")
+			.doesNotContain("은퇴");
+		assertThat(names(placeRepository.findNearbyIncludingRetired(CENTER, new SearchRadius(1000))))
+			.contains("활성", "은퇴");
+		assertThat(placeRepository.findSourceRecordIds(PetDataSource.KTO)).contains("act").doesNotContain("ret");
+		assertThat(placeRepository.findVerifiedOnBySourceRecordId(PetDataSource.KTO)).containsKey("act")
+			.doesNotContainKey("ret");
+		assertThat(placeRepository.findIdsByKakaoLinkStatus(KakaoLinkStatus.UNCHECKED))
+			.contains(active.id().orElseThrow())
+			.doesNotContain(retired.id().orElseThrow());
+		assertThat(placeRepository.findBySourceRecord(PetDataSource.KTO, new SourceRecordId("ret"))).isPresent();
+		assertThat(placeRepository.findById(retired.id().orElseThrow())).isPresent();
+	}
+
 	private Place save(String name, double lat, double lng, PetType... pets) {
 		return placeRepository.save(PlaceFixtures.place(name, null, new Location(lat, lng), pets));
 	}

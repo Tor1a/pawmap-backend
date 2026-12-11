@@ -47,31 +47,54 @@ public final class PlaceMatcher {
 	 * 레코드는 다른 장소다 (예: 남이섬 ↔ 남이섬노래박물관).
 	 * @param source 들어오는 레코드의 출처
 	 * @param nearestFirst 가까운 순으로 정렬한 후보
-	 * @return 순서대로 보아 처음 맞는 후보
+	 * @return 맞는 후보 중 가장 가까운 ACTIVE 장소, 없으면 가장 가까운 은퇴한 장소
 	 */
 	public Optional<Place> findSamePlace(PlaceName name, Location location, PetDataSource source,
 			List<Place> nearestFirst) {
-		return findSamePlace(name, location, source, Set.of(), nearestFirst);
+		return findSamePlace(name, location, source, Set.of(), Set.of(), nearestFirst);
 	}
 
 	/**
-	 * 후보 중 같은 장소를 찾는다. 같은 출처의 근거가 있는 후보는 건너뛰되, 그 근거가 모두 {@code retiring} 에 있으면
-	 * 건너뛰지 않는다. 이름·주소가 바뀌어 원본에서 사라진 옛 레코드의 장소는 이번 가져오기가 끝나면 이 출처의 근거가 남지
-	 * 않으므로, 새 레코드를 그 장소에 합쳐 장소를 이어 간다. 사라지지 않는 같은 출처 근거가 하나라도 있으면 다른 장소다
-	 * (예: 남이섬 ↔ 남이섬노래박물관).
+	 * 후보 중 같은 장소를 찾는다.
+	 * <p>
+	 * ACTIVE 후보: 같은 출처의 근거가 있으면 건너뛰되, 그 근거가 모두 {@code retiring} 에 있으면 건너뛰지 않는다. 이름·주소가
+	 * 바뀌어 원본에서 사라진 옛 레코드의 장소는 이번 가져오기가 끝나면 이 출처의 근거가 남지 않으므로, 새 레코드를 그 장소에
+	 * 합쳐 장소를 이어 간다. 사라지지 않는 같은 출처 근거가 하나라도 있으면 다른 장소다 (예: 남이섬 ↔ 남이섬노래박물관).
+	 * <p>
+	 * 은퇴한 후보: 남은 근거는 원본에 이미 없는 "곧 없어질 근거"로 보아 같은 출처라도 합칠 수 있다. 단, 같은 출처의 남은 근거
+	 * 레코드가 이번 실행에서 받은 레코드({@code seenRecordIds})에 있으면 그 레코드가 원래 장소를 되살려야 하므로 건너뛴다.
+	 * 그래야 같은 실행에서 이름이 비슷한 이웃 레코드가 먼저 와도 은퇴한 장소를 가로채지 못한다.
 	 * @param source 들어오는 레코드의 출처
 	 * @param retiring 이번 가져오기에서 제거될 이 출처의 레코드. 제거하지 않을 때는 비어 있다
-	 * @param nearestFirst 가까운 순으로 정렬한 후보
-	 * @return 순서대로 보아 처음 맞는 후보
+	 * @param seenRecordIds 이번 실행에서 원본으로부터 받은 이 출처의 레코드 ID
+	 * @param nearestFirst 가까운 순으로 정렬한 후보 (은퇴한 장소 포함)
+	 * @return 맞는 후보 중 가장 가까운 ACTIVE 장소, 없으면 가장 가까운 은퇴한 장소
 	 */
 	public Optional<Place> findSamePlace(PlaceName name, Location location, PetDataSource source,
-			Set<SourceRecordId> retiring, List<Place> nearestFirst) {
+			Set<SourceRecordId> retiring, Set<String> seenRecordIds, List<Place> nearestFirst) {
 		Objects.requireNonNull(source, "source");
 		Objects.requireNonNull(retiring, "retiring");
-		return nearestFirst.stream()
-			.filter(candidate -> !candidate.hasEvidenceFromExcept(source, retiring))
+		Objects.requireNonNull(seenRecordIds, "seenRecordIds");
+		// 보이는(ACTIVE) 장소를 먼저 찾고, 없을 때만 은퇴한 장소를 되살린다. 더 가까운 은퇴 장소가 먼저 잡히면
+		// 이미 지도에 있는 장소와 중복된 장소가 되살아나기 때문이다.
+		List<Place> matches = nearestFirst.stream()
+			.filter(candidate -> isEligible(candidate, source, retiring, seenRecordIds))
 			.filter(candidate -> isSamePlace(name, location, candidate.name(), candidate.location()))
-			.findFirst();
+			.toList();
+		return matches.stream()
+			.filter(candidate -> !candidate.isRetired())
+			.findFirst()
+			.or(() -> matches.stream().findFirst());
+	}
+
+	private static boolean isEligible(Place candidate, PetDataSource source, Set<SourceRecordId> retiring,
+			Set<String> seenRecordIds) {
+		if (candidate.isRetired()) {
+			return candidate.petPolicies()
+				.stream()
+				.noneMatch(p -> p.source() == source && seenRecordIds.contains(p.sourceRecordId().value()));
+		}
+		return !candidate.hasEvidenceFromExcept(source, retiring);
 	}
 
 	/**

@@ -21,14 +21,28 @@ interface PlaceJpaRepository extends JpaRepository<Place, Long> {
 			SELECT p.id
 			FROM place p
 			WHERE ST_DWithin(p.location, CAST(ST_SetSRID(ST_MakePoint(:lng, :lat), 4326) AS geography), :radius)
+			  AND p.status = 'ACTIVE'
 			ORDER BY ST_Distance(p.location, CAST(ST_SetSRID(ST_MakePoint(:lng, :lat), 4326) AS geography)), p.id
 			""", nativeQuery = true)
 	List<Long> findIdsWithin(@Param("lat") double lat, @Param("lng") double lng, @Param("radius") double radiusMeters);
+
+	/**
+	 * {@link #findIdsWithin}과 같되 은퇴한 장소도 포함한다.
+	 */
+	@Query(value = """
+			SELECT p.id
+			FROM place p
+			WHERE ST_DWithin(p.location, CAST(ST_SetSRID(ST_MakePoint(:lng, :lat), 4326) AS geography), :radius)
+			ORDER BY ST_Distance(p.location, CAST(ST_SetSRID(ST_MakePoint(:lng, :lat), 4326) AS geography)), p.id
+			""", nativeQuery = true)
+	List<Long> findIdsWithinIncludingRetired(@Param("lat") double lat, @Param("lng") double lng,
+			@Param("radius") double radiusMeters);
 
 	@Query(value = """
 			SELECT p.id
 			FROM place p
 			WHERE ST_DWithin(p.location, CAST(ST_SetSRID(ST_MakePoint(:lng, :lat), 4326) AS geography), :radius)
+			  AND p.status = 'ACTIVE'
 			  AND EXISTS (SELECT 1 FROM place_allowed_pet ap WHERE ap.place_id = p.id AND ap.pet_type = :petType)
 			ORDER BY ST_Distance(p.location, CAST(ST_SetSRID(ST_MakePoint(:lng, :lat), 4326) AS geography)), p.id
 			""", nativeQuery = true)
@@ -54,14 +68,23 @@ interface PlaceJpaRepository extends JpaRepository<Place, Long> {
 	@Query("SELECT p FROM Place p JOIN p.evidences e WHERE e.source = :source AND e.sourceRecordId.value = :id")
 	Optional<Place> findBySourceRecord(@Param("source") PetDataSource source, @Param("id") String sourceRecordId);
 
-	@Query(value = "SELECT source_record_id FROM place_pet_evidence WHERE source = :source", nativeQuery = true)
+	@Query(value = """
+			SELECT e.source_record_id
+			FROM place_pet_evidence e
+			JOIN place p ON p.id = e.place_id AND p.status = 'ACTIVE'
+			WHERE e.source = :source
+			""", nativeQuery = true)
 	Set<String> findSourceRecordIds(@Param("source") String source);
 
-	@Query(value = "SELECT source_record_id, verified_on FROM place_pet_evidence WHERE source = :source",
-			nativeQuery = true)
+	@Query(value = """
+			SELECT e.source_record_id, e.verified_on
+			FROM place_pet_evidence e
+			JOIN place p ON p.id = e.place_id AND p.status = 'ACTIVE'
+			WHERE e.source = :source
+			""", nativeQuery = true)
 	List<Object[]> findVerifiedOnRows(@Param("source") String source);
 
-	@Query("SELECT p.id FROM Place p WHERE p.kakaoLinkStatus = :status ORDER BY p.id")
+	@Query("SELECT p.id FROM Place p WHERE p.kakaoLinkStatus = :status AND p.status = com.pawmap.place.domain.PlaceStatus.ACTIVE ORDER BY p.id")
 	List<Long> findIdsByKakaoLinkStatus(@Param("status") KakaoLinkStatus status);
 
 }

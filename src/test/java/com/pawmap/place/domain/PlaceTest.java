@@ -325,4 +325,74 @@ class PlaceTest {
 		assertThat(place.kakaoCheckedAt()).isEmpty();
 	}
 
+
+	@Test
+	void retireKeepsEvidenceAndMarksRetired() {
+		Place place = register(evidence(PetDataSource.KTO, "1", PetType.DOG));
+
+		place.retire();
+
+		assertThat(place.isRetired()).isTrue();
+		assertThat(place.status()).isEqualTo(PlaceStatus.RETIRED);
+		assertThat(place.petPolicies()).hasSize(1);
+	}
+
+	@Test
+	void retireTwiceThrows() {
+		Place place = register(evidence(PetType.DOG));
+		place.retire();
+
+		assertThatThrownBy(place::retire).isInstanceOf(IllegalStateException.class);
+	}
+
+	@Test
+	void reviveActiveThrows() {
+		Place place = register(evidence(PetType.DOG));
+
+		assertThatThrownBy(() -> place.revive(evidence(PetType.DOG))).isInstanceOf(IllegalStateException.class);
+	}
+
+	@Test
+	void reviveWithSameRecordUpdatesEvidence() {
+		Place place = register(evidence(PetDataSource.KTO, "1", PetType.DOG));
+		place.retire();
+		LocalDate newer = LocalDate.of(2026, 12, 1);
+
+		place.revive(PetPolicyEvidence.of(PetDataSource.KTO, new SourceRecordId("1"), Set.of(PetType.CAT),
+				AccompanyScope.ALL_AREAS, null, null, null, newer));
+
+		assertThat(place.isRetired()).isFalse();
+		assertThat(place.petPolicies()).singleElement().satisfies(p -> assertThat(p.verifiedOn()).isEqualTo(newer));
+		assertThat(place.allows(PetType.CAT)).isTrue();
+		assertThat(place.allows(PetType.DOG)).isFalse();
+	}
+
+	@Test
+	void reviveWithOtherRecordReplacesLeftover() {
+		Place place = register(evidence(PetDataSource.KTO, "old", PetType.DOG));
+		place.retire();
+
+		place.revive(evidence(PetDataSource.KTO, "new", PetType.CAT));
+
+		assertThat(place.isRetired()).isFalse();
+		assertThat(place.hasEvidence(PetDataSource.KTO, new SourceRecordId("old"))).isFalse();
+		assertThat(place.hasEvidence(PetDataSource.KTO, new SourceRecordId("new"))).isTrue();
+		assertThat(place.petPolicies()).hasSize(1);
+		assertThat(place.allows(PetType.CAT)).isTrue();
+		assertThat(place.allows(PetType.DOG)).isFalse();
+	}
+
+	@Test
+	void reviveFromOtherSourceKeepsLeftoverOfOriginalSource() {
+		Place place = register(evidence(PetDataSource.KCISA, "old", PetType.DOG));
+		place.retire();
+
+		place.revive(evidence(PetDataSource.KTO, "k", PetType.CAT));
+
+		assertThat(place.isRetired()).isFalse();
+		assertThat(place.hasEvidence(PetDataSource.KCISA, new SourceRecordId("old"))).isTrue();
+		assertThat(place.hasEvidence(PetDataSource.KTO, new SourceRecordId("k"))).isTrue();
+		assertThat(place.petPolicies()).hasSize(2);
+	}
+
 }
