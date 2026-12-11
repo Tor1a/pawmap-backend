@@ -11,11 +11,12 @@ import com.pawmap.review.application.ReviewResult;
  */
 record ReviewResponse(long id, String nickname, List<String> pets, List<String> sizes, String visitedArea,
 		boolean revisit, @JsonInclude(JsonInclude.Include.NON_NULL) String comment, Instant createdAt,
-		Instant updatedAt) {
+		Instant updatedAt, boolean hidden) {
 
 	static ReviewResponse from(ReviewResult result) {
 		return new ReviewResponse(result.id(), result.nickname(), result.pets(), result.sizes(), result.visitedArea(),
-				result.revisit(), result.comment(), result.createdAt(), result.updatedAt());
+				result.revisit(), result.comment(), result.createdAt(), result.updatedAt(),
+				result.hidden());
 	}
 
 }

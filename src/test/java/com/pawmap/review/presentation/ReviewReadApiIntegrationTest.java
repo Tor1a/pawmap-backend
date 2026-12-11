@@ -178,4 +178,43 @@ class ReviewReadApiIntegrationTest {
 			.content(body));
 	}
 
+	@Test
+	void hiddenReviewExcludedFromListAndSummary() throws Exception {
+		long place = support.place();
+		long kept = support.member("보임");
+		write(kept, place, DOG_SMALL_INDOOR_REVISIT).andExpect(status().isCreated());
+		long hiddenAuthor = support.member("숨김");
+		long hidden = idOf(write(hiddenAuthor, place, CAT_OUTDOOR_REVISIT).andExpect(status().isCreated()).andReturn());
+		support.hideReview(hidden);
+
+		mockMvc.perform(get("/api/places/{id}/reviews", place))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.totalElements").value(1))
+			.andExpect(jsonPath("$.items[0].nickname").value("보임"))
+			.andExpect(jsonPath("$.items[0].hidden").value(false));
+		mockMvc.perform(get("/api/places/{id}/review-summary", place))
+			.andExpect(jsonPath("$.reviewCount").value(1))
+			.andExpect(jsonPath("$.pets.CAT").value(0));
+		mockMvc.perform(get("/api/places/{id}", place)).andExpect(jsonPath("$.reviewSummary.reviewCount").value(1));
+	}
+
+	@Test
+	void hiddenReviewShownInMineWithHiddenTrue() throws Exception {
+		long place = support.place();
+		long author = support.member("숨김");
+		long hidden = idOf(write(author, place, CAT_OUTDOOR_REVISIT).andExpect(status().isCreated()).andReturn());
+		support.hideReview(hidden);
+
+		mockMvc.perform(get("/api/members/me/reviews").param("placeId", String.valueOf(place))
+			.header(HttpHeaders.AUTHORIZATION, support.bearer(author)))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.items[0].id").value(hidden))
+			.andExpect(jsonPath("$.items[0].hidden").value(true));
+	}
+
+	private static long idOf(org.springframework.test.web.servlet.MvcResult result) throws Exception {
+		return ((Number) com.jayway.jsonpath.JsonPath.read(result.getResponse().getContentAsString(), "$.id"))
+			.longValue();
+	}
+
 }

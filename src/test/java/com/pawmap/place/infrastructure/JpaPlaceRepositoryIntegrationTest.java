@@ -396,6 +396,25 @@ class JpaPlaceRepositoryIntegrationTest {
 		assertThat(placeRepository.findById(retired.id().orElseThrow())).isPresent();
 	}
 
+	@Test
+	void hiddenPlaceExcludedFromSearchDetailAndImportCandidates() {
+		Place hidden = placeRepository.save(Place.submit(new PlaceName("숨김"), PlaceCategory.CAFE, CENTER,
+				PlaceFixtures.evidence(PetDataSource.USER, "u-hidden", PetType.DOG), 7L));
+		hidden.hide();
+		flushAndClear();
+
+		assertThat(names(placeRepository.findNearby(CENTER, new SearchRadius(1000)))).doesNotContain("숨김");
+		assertThat(names(placeRepository.findNearbyAllowing(CENTER, new SearchRadius(1000), PetType.DOG)))
+			.doesNotContain("숨김");
+		assertThat(names(placeRepository.findNearbyIncludingRetired(CENTER, new SearchRadius(1000))))
+			.doesNotContain("숨김");
+		assertThat(placeRepository.findIdsByKakaoLinkStatus(KakaoLinkStatus.UNCHECKED))
+			.doesNotContain(hidden.id().orElseThrow());
+		Place reloaded = placeRepository.findById(hidden.id().orElseThrow()).orElseThrow();
+		assertThat(reloaded.isHidden()).isTrue();
+		assertThat(reloaded.submittedBy()).hasValue(7L);
+	}
+
 	private Place save(String name, double lat, double lng, PetType... pets) {
 		return placeRepository.save(PlaceFixtures.place(name, null, new Location(lat, lng), pets));
 	}

@@ -78,7 +78,7 @@ class PlaceControllerTest {
 	@Test
 	void 응답에_reviewSummary가_있다() throws Exception {
 		given(placeQueryService.getPlace(7)).willReturn(new com.pawmap.place.application.PlaceResult(7, "카페", "CAFE",
-				null, 37.5, 126.9, List.of("DOG"), false, List.of(), null));
+				null, 37.5, 126.9, List.of("DOG"), false, List.of(), null, false));
 		given(reviewQueryService.summaries(java.util.Set.of(7L)))
 			.willReturn(java.util.Map.of(7L, com.pawmap.review.application.ReviewSummaryResult.empty()));
 
