@@ -1187,6 +1187,47 @@ class PlaceImportServiceIntegrationTest {
 						AccompanyScope.ALL_AREAS, null, conditions, null, VERIFIED_ON));
 	}
 
+	@Test
+	void importKeepsUserSubmittedPlaceAndMergesSameNamedRecordIntoIt() {
+		long submitted = saveUserPlace("남이섬", NAMI, false);
+		importService.importFrom(FakeSource.returning(kcisa("a", "알파카페", at(0)), kcisa("b", "베타공원", at(1))),
+				ImportTrigger.SCHEDULED);
+		importService.importFrom(FakeSource.returning(kcisa("a", "알파카페", at(0)), kcisa("b", "베타공원", at(1)),
+				kcisa("X", "남이섬", NAMI)), ImportTrigger.SCHEDULED);
+
+		assertThat(placeIdOf("X")).isEqualTo(submitted);
+		assertThat(statusOf(submitted)).isEqualTo("ACTIVE");
+		assertThat(jdbcTemplate.queryForList("SELECT source FROM place_pet_evidence WHERE place_id = ? ORDER BY 1",
+				String.class, submitted))
+			.containsExactly("KCISA", "USER");
+	}
+
+	@Test
+	void importDoesNotReviveOrMergeIntoHiddenPlace() {
+		long hidden = saveUserPlace("남이섬", NAMI, true);
+
+		importService.importFrom(FakeSource.returning(kcisa("X", "남이섬", NAMI)), ImportTrigger.SCHEDULED);
+
+		assertThat(placeIdOf("X")).isNotEqualTo(hidden);
+		assertThat(statusOf(hidden)).isEqualTo("HIDDEN");
+	}
+
+	private long saveUserPlace(String name, Location location, boolean hidden) {
+		Place place = Place.submit(new PlaceName(name), PlaceCategory.CAFE, location,
+				PetPolicyEvidence.of(PetDataSource.USER, new SourceRecordId("user-" + name), Set.of(PetType.DOG),
+						AccompanyScope.ALL_AREAS, null, null, null, VERIFIED_ON),
+				7L);
+		if (hidden) {
+			place.hide();
+		}
+		return new TransactionTemplate(transactionManager)
+			.execute(status -> placeRepository.save(place).id().orElseThrow().value());
+	}
+
+	private String statusOf(long placeId) {
+		return jdbcTemplate.queryForObject("SELECT status FROM place WHERE id = ?", String.class, placeId);
+	}
+
 	private long saveKtoPlace(String name, Location location) {
 		Place place = Place.register(new PlaceName(name), PlaceCategory.TOURIST_SPOT, null, location, false,
 				List.of(PetPolicyEvidence.of(PetDataSource.KTO, new SourceRecordId("kto-" + name), Set.of(PetType.DOG),

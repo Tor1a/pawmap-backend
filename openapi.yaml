@@ -239,6 +239,46 @@ paths:
               schema: { $ref: '#/components/schemas/MyReviews' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/place-submissions/nearby:
+    get:
+      summary: 제보 위치 근처의 장소
+      description: 제보하기 전에 이미 있는 장소인지 보여준다. 반경 100m 안의 보이는 장소, 가까운 순 최대 10개.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: lat, in: query, required: true, schema: { type: number, minimum: -90, maximum: 90 } }
+        - { name: lng, in: query, required: true, schema: { type: number, minimum: -180, maximum: 180 } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/SubmissionCandidate' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/place-submissions:
+    post:
+      summary: 장소 제보 (리뷰와 함께)
+      description: |
+        지도에 없는 장소를 리뷰와 함께 등록한다. 등록 즉시 지도에 보이고 장소 응답의 userSubmitted가 true다.
+        같은 이름(띄어쓰기·기호 무시, 한쪽이 다른 쪽을 포함)이고 100m 안인 장소가 있으면 새로 만들지 않고 그 장소에 연결한다
+        (보이는 장소 우선, 없으면 공공데이터에서 빠졌던 장소를 되살린다). 연결된 장소에 이 회원의 리뷰가 이미 있으면 리뷰는 새로 쓰지 않는다.
+        리뷰 규칙은 리뷰 쓰기와 같고, 어긋나면 장소도 만들지 않고 400.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PlaceSubmissionRequest' }
+      responses:
+        '201':
+          description: 등록 또는 연결됨
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlaceSubmissionResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
 components:
   securitySchemes:
     bearerAuth:
@@ -297,7 +337,7 @@ components:
       enum: [DOG, CAT]
     Place:
       type: object
-      required: [id, name, category, lat, lng, allowedPets, petDedicated, petPolicies, reviewSummary]
+      required: [id, name, category, lat, lng, allowedPets, petDedicated, petPolicies, reviewSummary, userSubmitted]
       properties:
         id: { type: integer, format: int64 }
         name: { type: string }
@@ -312,16 +352,17 @@ components:
           description: 출처별 반려동물 동반 근거. verifiedOn 최신순
           items: { $ref: '#/components/schemas/PetPolicy' }
         reviewSummary: { $ref: '#/components/schemas/ReviewSummary' }
+        userSubmitted: { type: boolean, description: '동반 근거가 모두 회원 제보(USER)인지. 화면에 "사용자 제보"로 표시한다' }
         kakaoPlaceId:
           type: string
           pattern: '^[0-9]+$'
           description: '연결된 카카오 장소 ID. 카카오맵 장소 상세는 https://place.map.kakao.com/{kakaoPlaceId}. 카카오 장소를 못 찾았거나 아직 확인하지 않았으면 키 생략'
     PetPolicy:
-      description: 한 출처(공공데이터)가 밝힌 반려동물 동반 정보. 문장 필드는 원문에서 앞뒤 공백만 제거한 값이며, 값이 없거나 공백뿐이면 키를 생략한다
+      description: 한 출처(공공데이터 또는 회원 제보)가 밝힌 반려동물 동반 정보. 문장 필드는 원문에서 앞뒤 공백만 제거한 값이며, 값이 없거나 공백뿐이면 키를 생략한다
       type: object
       required: [source, sourceName, scope, allowedPets, verifiedOn]
       properties:
-        source: { type: string, enum: [KTO, KCISA, MFDS], description: 'KTO: 한국관광공사, KCISA: 한국문화정보원, MFDS: 식품의약품안전처' }
+        source: { type: string, enum: [KTO, KCISA, MFDS, USER], description: 'KTO: 한국관광공사, KCISA: 한국문화정보원, MFDS: 식품의약품안전처, USER: 회원 제보(sourceName "사용자 제보")' }
         sourceName: { type: string, description: '출처 표시 이름 (예: 한국관광공사)' }
         scope: { type: string, enum: [ALL_AREAS, PARTIAL, UNKNOWN], description: '동반 가능 구역. ALL_AREAS: 전 구역, PARTIAL: 일부 구역, UNKNOWN: 알 수 없음' }
         allowedPets: { type: array, items: { $ref: '#/components/schemas/PetType' } }
@@ -377,7 +418,7 @@ components:
         comment: { type: string, description: '한줄평. 앞뒤 공백 제거·연속 공백을 하나로 줄인 뒤 200자 이하. 생략·공백뿐이면 한줄평 없음' }
     Review:
       type: object
-      required: [id, nickname, pets, sizes, visitedArea, revisit, createdAt, updatedAt]
+      required: [id, nickname, pets, sizes, visitedArea, revisit, createdAt, updatedAt, hidden]
       properties:
         id: { type: integer, format: int64 }
         nickname: { type: string, description: 작성자 닉네임 }
@@ -388,6 +429,7 @@ components:
         comment: { type: string, description: 정리된 한줄평. 없으면 키 생략 }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time, description: 마지막 수정 시각 (수정하지 않았으면 createdAt과 같음) }
+        hidden: { type: boolean, description: '신고가 쌓여 숨긴 리뷰인지. 숨긴 리뷰는 작성자 본인의 내 리뷰·수정 응답에만 나오므로 장소 리뷰 목록에서는 항상 false' }
     ReviewPage:
       type: object
       required: [items, page, size, totalElements]
@@ -428,6 +470,31 @@ components:
       required: [items]
       properties:
         items: { type: array, maxItems: 1, items: { $ref: '#/components/schemas/Review' } }
+    SubmissionCandidate:
+      type: object
+      required: [id, name, category, lat, lng, distanceMeters]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        category: { type: string }
+        lat: { type: number }
+        lng: { type: number }
+        distanceMeters: { type: integer, format: int64, description: 제보 위치에서의 거리 (반올림한 미터) }
+    PlaceSubmissionRequest:
+      type: object
+      required: [name, category, lat, lng, review]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100, description: 앞뒤 공백 제거 }
+        category: { type: string, enum: [CAFE, RESTAURANT, PARK, ACCOMMODATION, TOURIST_SPOT, CULTURE] }
+        lat: { type: number, minimum: -90, maximum: 90 }
+        lng: { type: number, minimum: -180, maximum: 180 }
+        review: { $ref: '#/components/schemas/ReviewRequest' }
+    PlaceSubmissionResult:
+      type: object
+      required: [placeId, linkedToExisting]
+      properties:
+        placeId: { type: integer, format: int64 }
+        linkedToExisting: { type: boolean, description: 같은 장소가 있어 새로 만들지 않고 연결했는지 }
     ProblemDetail:
       description: RFC 9457 Problem Details
       type: object

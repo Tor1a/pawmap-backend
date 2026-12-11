@@ -1,5 +1,8 @@
 package com.pawmap.review.application;
 
+import com.pawmap.review.domain.ReviewRepository;
+import com.pawmap.review.domain.ReviewId;
+import java.util.Optional;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -30,11 +33,27 @@ public class ReviewQueryService {
 
 	private final MemberQueryService memberQueryService;
 
+	private final ReviewRepository reviewRepository;
+
 	public ReviewQueryService(ReviewQueries reviewQueries, PlaceQueryService placeQueryService,
-			MemberQueryService memberQueryService) {
+			MemberQueryService memberQueryService, ReviewRepository reviewRepository) {
 		this.reviewQueries = reviewQueries;
 		this.placeQueryService = placeQueryService;
 		this.memberQueryService = memberQueryService;
+		this.reviewRepository = reviewRepository;
+	}
+
+	/**
+	 * 신고할 수 있는 리뷰(숨기지 않았고 장소가 보이는 리뷰)와 작성자. 아니면 비어 있다.
+	 */
+	public Optional<ReviewReportTarget> reportTarget(long reviewId) {
+		if (reviewId <= 0) {
+			return Optional.empty();
+		}
+		return reviewRepository.findById(new ReviewId(reviewId))
+			.filter(review -> !review.isHidden())
+			.filter(review -> placeQueryService.isVisible(review.placeId().value()))
+			.map(review -> new ReviewReportTarget(reviewId, review.memberId().value()));
 	}
 
 	/**
@@ -55,7 +74,8 @@ public class ReviewQueryService {
 		List<ReviewResult> items = rows.stream()
 			.map(row -> new ReviewResult(row.id(), row.placeId(),
 					nicknames.getOrDefault(row.memberId(), ReviewService.UNKNOWN_NICKNAME), row.pets(), row.sizes(),
-					row.visitedArea(), row.revisit(), row.comment(), row.createdAt(), row.updatedAt()))
+					row.visitedArea(), row.revisit(), row.comment(), row.createdAt(), row.updatedAt(),
+					false))
 			.toList();
 		return new ReviewPageResult(items, page, size, reviewQueries.count(placeId));
 	}

@@ -55,4 +55,14 @@ class ReviewTest {
 		assertThatThrownBy(() -> new MemberId(0)).isInstanceOf(InvalidReviewException.class);
 	}
 
+	@Test
+	void hideIsIdempotent() {
+		Review review = review();
+
+		review.hide();
+		review.hide();
+
+		assertThat(review.isHidden()).isTrue();
+	}
+
 }

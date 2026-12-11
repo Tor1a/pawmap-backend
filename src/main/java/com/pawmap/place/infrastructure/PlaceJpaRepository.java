@@ -27,12 +27,13 @@ interface PlaceJpaRepository extends JpaRepository<Place, Long> {
 	List<Long> findIdsWithin(@Param("lat") double lat, @Param("lng") double lng, @Param("radius") double radiusMeters);
 
 	/**
-	 * {@link #findIdsWithin}과 같되 은퇴한 장소도 포함한다.
+	 * {@link #findIdsWithin}과 같되 은퇴한 장소도 포함한다. 숨긴 장소는 되살아나면 안 되므로 뺀다.
 	 */
 	@Query(value = """
 			SELECT p.id
 			FROM place p
 			WHERE ST_DWithin(p.location, CAST(ST_SetSRID(ST_MakePoint(:lng, :lat), 4326) AS geography), :radius)
+			  AND p.status <> 'HIDDEN'
 			ORDER BY ST_Distance(p.location, CAST(ST_SetSRID(ST_MakePoint(:lng, :lat), 4326) AS geography)), p.id
 			""", nativeQuery = true)
 	List<Long> findIdsWithinIncludingRetired(@Param("lat") double lat, @Param("lng") double lng,
@@ -86,5 +87,11 @@ interface PlaceJpaRepository extends JpaRepository<Place, Long> {
 
 	@Query("SELECT p.id FROM Place p WHERE p.kakaoLinkStatus = :status AND p.status = com.pawmap.place.domain.PlaceStatus.ACTIVE ORDER BY p.id")
 	List<Long> findIdsByKakaoLinkStatus(@Param("status") KakaoLinkStatus status);
+
+	/**
+	 * PostgreSQL 트랜잭션 수준 advisory lock. 커밋·롤백 때 풀린다. pg_advisory_xact_lock 은 void 를 돌려주므로 1 로 감싼다.
+	 */
+	@Query(value = "SELECT 1 FROM (SELECT pg_advisory_xact_lock(:classId, :objectId)) AS l", nativeQuery = true)
+	int advisoryXactLock(@Param("classId") int classId, @Param("objectId") int objectId);
 
 }

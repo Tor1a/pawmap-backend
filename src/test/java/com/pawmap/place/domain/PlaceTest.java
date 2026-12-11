@@ -395,4 +395,88 @@ class PlaceTest {
 		assertThat(place.petPolicies()).hasSize(2);
 	}
 
+	@Test
+	void submitCreatesActivePlaceWithUserEvidenceAndSubmitter() {
+		Place place = Place.submit(NAME, PlaceCategory.CAFE, SEOUL, evidence(PetDataSource.USER, "u1", PetType.CAT), 7L);
+
+		assertThat(place.isActive()).isTrue();
+		assertThat(place.submittedBy()).hasValue(7L);
+		assertThat(place.address()).isEmpty();
+		assertThat(place.isPetDedicated()).isFalse();
+		assertThat(place.allows(PetType.CAT)).isTrue();
+		assertThat(place.isUserSubmittedOnly()).isTrue();
+	}
+
+	@Test
+	void submitRejectsNonUserEvidence() {
+		assertThatThrownBy(
+				() -> Place.submit(NAME, PlaceCategory.CAFE, SEOUL, evidence(PetDataSource.KTO, "k", PetType.DOG), 7L))
+			.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	void registeredPlaceHasNoSubmitter() {
+		assertThat(register(evidence(PetDataSource.KTO, "k", PetType.DOG)).submittedBy()).isEmpty();
+	}
+
+	@Test
+	void hideMovesActiveToHidden() {
+		Place place = register(evidence(PetDataSource.USER, "u1", PetType.DOG));
+
+		place.hide();
+
+		assertThat(place.isHidden()).isTrue();
+		assertThat(place.isActive()).isFalse();
+		assertThat(place.status()).isEqualTo(PlaceStatus.HIDDEN);
+	}
+
+	@Test
+	void hideIsIdempotent() {
+		Place place = register(evidence(PetDataSource.USER, "u1", PetType.DOG));
+		place.hide();
+
+		place.hide();
+
+		assertThat(place.isHidden()).isTrue();
+	}
+
+	@Test
+	void hideIgnoresRetired() {
+		Place place = register(evidence(PetDataSource.KTO, "k", PetType.DOG));
+		place.retire();
+
+		place.hide();
+
+		assertThat(place.isRetired()).isTrue();
+	}
+
+	@Test
+	void userSubmittedOnlyIsFalseWhenPublicEvidenceExists() {
+		Place place = register(evidence(PetDataSource.USER, "u1", PetType.DOG));
+		place.applyEvidence(evidence(PetDataSource.KTO, "k", PetType.DOG));
+
+		assertThat(place.isUserSubmittedOnly()).isFalse();
+	}
+
+	@Test
+	void reviveBySubmissionRecordsSubmitter() {
+		Place place = register(evidence(PetDataSource.KTO, "k", PetType.DOG));
+		place.retire();
+
+		place.reviveBySubmission(evidence(PetDataSource.USER, "u", PetType.CAT), 9L);
+
+		assertThat(place.isActive()).isTrue();
+		assertThat(place.submittedBy()).hasValue(9L);
+		assertThat(place.hasEvidence(PetDataSource.USER, new SourceRecordId("u"))).isTrue();
+	}
+
+	@Test
+	void reviveBySubmissionRejectsNonUserEvidence() {
+		Place place = register(evidence(PetDataSource.KTO, "k", PetType.DOG));
+		place.retire();
+
+		assertThatThrownBy(() -> place.reviveBySubmission(evidence(PetDataSource.KCISA, "c", PetType.DOG), 9L))
+			.isInstanceOf(IllegalArgumentException.class);
+	}
+
 }

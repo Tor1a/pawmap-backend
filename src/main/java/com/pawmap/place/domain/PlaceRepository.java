@@ -57,4 +57,10 @@ public interface PlaceRepository {
 	 */
 	long count();
 
+	/**
+	 * 회원 제보를 한 번에 하나씩 처리하도록 현재 트랜잭션이 끝날 때까지 잠근다. 같은 곳을 동시에 제보해도 뒤의 제보가 앞의
+	 * 제보가 만든 장소를 보고 연결되게 한다. 트랜잭션 안에서 불러야 한다.
+	 */
+	void lockForSubmission();
+
 }
