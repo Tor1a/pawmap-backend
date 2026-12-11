@@ -5,6 +5,7 @@ import java.util.List;
 import com.pawmap.member.presentation.WebMvcSecurityTestConfiguration;
 import com.pawmap.place.application.PlaceQueryService;
 import com.pawmap.place.application.SearchNearbyPlacesQuery;
+import com.pawmap.review.application.ReviewQueryService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -39,6 +40,9 @@ class PlaceControllerTest {
 	@MockitoBean
 	PlaceQueryService placeQueryService;
 
+	@MockitoBean
+	ReviewQueryService reviewQueryService;
+
 	@Test
 	void radius를_생략하면_기본값_3000을_쓴다() throws Exception {
 		given(placeQueryService.searchNearby(any())).willReturn(List.of());
@@ -69,6 +73,19 @@ class PlaceControllerTest {
 			.andExpect(jsonPath("$.status").value(400));
 
 		verifyNoInteractions(placeQueryService);
+	}
+
+	@Test
+	void 응답에_reviewSummary가_있다() throws Exception {
+		given(placeQueryService.getPlace(7)).willReturn(new com.pawmap.place.application.PlaceResult(7, "카페", "CAFE",
+				null, 37.5, 126.9, List.of("DOG"), false, List.of(), null));
+		given(reviewQueryService.summaries(java.util.Set.of(7L)))
+			.willReturn(java.util.Map.of(7L, com.pawmap.review.application.ReviewSummaryResult.empty()));
+
+		mockMvc.perform(get("/api/places/7"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.reviewSummary.reviewCount").value(0))
+			.andExpect(jsonPath("$.reviewSummary.pets.DOG").value(0));
 	}
 
 }
