@@ -63,7 +63,7 @@
 - application: `ReviewService.write/edit/delete`(본인만), 조회 전용 `ReviewQueryService.list(placeId, page)`(숨김 제외, 최신순, 작성자 닉네임은
   member application 조회), `summary(placeId)`(숨김 제외: 리뷰 수, 반려동물별 수, 크기별 수, 동반 구역별 수, 재방문 비율).
 - 장소 존재 확인은 place application(`PlaceQueryService.exists(PlaceId)` — 숨김 장소는 없는 것으로).
-- 장소가 삭제되면(공공데이터 제거로 마지막 근거가 사라진 경우) 그 장소 리뷰는 남기지 않는다: place가 `PlaceDeleted` 이벤트를 내고 review가 삭제.
+- ~~장소가 삭제되면 그 장소 리뷰도 삭제~~ → 2026-12-11 변경: 가져오기는 장소를 지우지 않고 은퇴(RETIRED)시키며 리뷰는 남는다. `docs/superpowers/specs/2026-12-11-review-design.md` 참고.
 
 ### place (기존 확장): 사용자 제보
 - `PetDataSource`에 `USER` 추가. 제보 장소는 출처 `USER` 근거 하나를 가진다(`Place`는 근거 1개 이상 불변식 유지).
@@ -122,7 +122,7 @@
 
 ## PR 나누기
 1. **로그인**: member 컨텍스트, 카카오·네이버 로그인, JWT·Redis, Spring Security, `/api/auth/*`, `/api/members/me`, compose·Testcontainers Redis.
-2. **리뷰**: review 컨텍스트, 리뷰 API·요약, 장소 응답의 `reviewSummary`, 장소 삭제 이벤트로 리뷰 삭제.
+2. **리뷰**: review 컨텍스트, 리뷰 API·요약, 장소 응답의 `reviewSummary`, 공공데이터에서 빠진 장소 은퇴·되살리기.
 3. **제보·신고**: place 제보(근처 장소, USER 근거, 숨김), report 컨텍스트, 자동 숨김 이벤트, 장소 응답의 `userSubmitted`.
 PR마다 백엔드(명세 먼저) → 프론트 순서.
 
@@ -131,5 +131,5 @@ PR마다 백엔드(명세 먼저) → 프론트 순서.
 - 토큰: 회전, 재사용 감지 시 전체 폐기, 로그아웃 무효 목록, 정지 시 거부, Redis 장애 시 거부(Testcontainers Redis).
 - 제공자 클라이언트: `MockRestServiceServer`(토큰 교환·회원 정보·오류·비밀값 미노출).
 - 통합(Testcontainers): 리뷰 1인 1개, 숨김 리뷰 요약 제외, 제보 → 기존 장소 연결/새 장소 생성 + 리뷰 생성, 신고 3건 → 숨김 → 검색 제외,
-  공공데이터 가져오기가 USER 근거·리뷰를 지우지 않음, 장소 삭제 → 리뷰 삭제.
+  공공데이터 가져오기가 USER 근거·리뷰를 지우지 않음, 빠진 장소는 은퇴(리뷰 유지).
 - API: 인증 없는 쓰기 401, 남의 리뷰 수정 403, 중복 409.
