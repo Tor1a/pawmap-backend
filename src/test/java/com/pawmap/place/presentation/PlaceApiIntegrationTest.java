@@ -271,6 +271,21 @@ class PlaceApiIntegrationTest {
 	}
 
 	@Test
+	void 식약처_근거는_출처_표시_이름을_식품의약품안전처로_반환한다() throws Exception {
+		PetPolicyEvidence mfds = PetPolicyEvidence.of(PetDataSource.MFDS, new SourceRecordId("멍카페|서울 마포구 백범로 1"),
+				Set.of(PetType.DOG, PetType.CAT), AccompanyScope.UNKNOWN, null, null, null, LocalDate.of(2026, 12, 1));
+		Place place = placeRepository.save(Place.register(new PlaceName("멍카페"), PlaceCategory.CAFE, null,
+				new Location(37.5670, 126.9780), false, List.of(mfds)));
+		entityManager.flush();
+		entityManager.clear();
+
+		mockMvc.perform(get("/api/places/{id}", place.id().orElseThrow().value()))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.petPolicies[0].source").value("MFDS"))
+			.andExpect(jsonPath("$.petPolicies[0].sourceName").value("식품의약품안전처"));
+	}
+
+	@Test
 	void 반려동물_전용이_아닌_장소는_petDedicated가_false() throws Exception {
 		Place place = save("공원", null, 37.5670, 126.9780, PetType.DOG);
 

@@ -35,7 +35,7 @@
 **Files:**
 - Create: `src/main/java/com/pawmap/member/domain/{Member,MemberId,SocialAccount,SocialProvider,Nickname,MemberRole,MemberStatus,MemberRepository}.java`
 - Create: `src/main/java/com/pawmap/member/infrastructure/{JpaMemberRepository,MemberJpaRepository}.java`
-- Create: `src/main/resources/db/migration/V5__create_member.sql`
+- Create: `src/main/resources/db/migration/V7__create_member.sql`
 - Test: `src/test/java/com/pawmap/member/domain/{MemberTest,NicknameTest}.java`, `src/test/java/com/pawmap/member/infrastructure/JpaMemberRepositoryIntegrationTest.java`
 
 **Interfaces:**
@@ -46,7 +46,7 @@
   - `@Embeddable record Nickname(String value)` — 1~20 code point, 앞뒤 공백 제거; `static Nickname fromProvider(String raw, java.util.random.RandomGenerator random)`: raw가 비었거나 정리 후 20 code point 초과면 `"멍냥이" + 4자리 숫자(1000~9999)`
   - `Member`: `static Member join(SocialAccount, Nickname, Instant now)`(USER, ACTIVE), `id(): MemberId`, `socialAccount()`, `nickname()`, `role()`, `status()`, `isActive()`, `suspend(Instant now)`(이미 정지면 그대로), `joinedAt()`
   - `MemberRepository`(domain 인터페이스): `Member save(Member)`, `Optional<Member> findById(MemberId)`, `Optional<Member> findBySocialAccount(SocialAccount)`
-- V5: 테이블 `member(id bigserial pk, provider varchar(16) not null, provider_user_id varchar(64) not null, nickname varchar(80) not null, role varchar(16) not null, status varchar(16) not null, joined_at timestamptz not null, suspended_at timestamptz null, unique(provider, provider_user_id))`
+- V7: 테이블 `member(id bigserial pk, provider varchar(16) not null, provider_user_id varchar(64) not null, nickname varchar(80) not null, role varchar(16) not null, status varchar(16) not null, joined_at timestamptz not null, suspended_at timestamptz null, unique(provider, provider_user_id))`
 
 - [ ] **Step 1: 실패하는 테스트**
   - `NicknameTest.nicknameFallbacks`: `fromProvider(null)`·`fromProvider("  ")` → `^멍냥이\d{4}$`; 21자 → 대체; `"  초코맘 "` → `"초코맘"`; 이모지 포함 `"🐶초코"` (3 code point) → 그대로.

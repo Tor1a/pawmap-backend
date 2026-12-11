@@ -28,6 +28,7 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-security'
 	implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'
 	implementation 'org.springframework.boot:spring-boot-starter-data-redis'
+	implementation 'org.dhatim:fastexcel-reader:0.20.4'
 	developmentOnly 'org.springframework.boot:spring-boot-docker-compose'
 	runtimeOnly 'org.postgresql:postgresql'
 	testImplementation 'org.springframework.boot:spring-boot-starter-actuator-test'
@@ -38,6 +39,7 @@ dependencies {
 	testImplementation 'org.springframework.boot:spring-boot-testcontainers'
 	testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
 	testImplementation 'org.testcontainers:testcontainers-postgresql'
+	testImplementation 'org.dhatim:fastexcel:0.20.4'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
@@ -48,6 +50,8 @@ tasks.named('test') {
 	systemProperty 'pawmap.kcisa.import.enabled', 'false'
 	systemProperty 'pawmap.kto.service-key', ''
 	systemProperty 'pawmap.kto.import.enabled', 'false'
+	systemProperty 'pawmap.mfds.api-key', ''
+	systemProperty 'pawmap.mfds.import.enabled', 'false'
 	systemProperty 'pawmap.kakao.rest-api-key', ''
 	// JWT 시크릿은 필수(32바이트 이상)라 테스트용 고정 값을 쓴다. 소셜 로그인 제공자 키는 비워 실제 호출을 막는다
 	systemProperty 'pawmap.auth.jwt-secret', 'test-only-jwt-secret-0123456789-abcdefghij'
