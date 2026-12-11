@@ -26,6 +26,7 @@ import com.pawmap.place.domain.PetPolicyEvidence;
 import com.pawmap.place.domain.PetType;
 import com.pawmap.place.domain.Place;
 import com.pawmap.place.domain.PlaceCategory;
+import com.pawmap.place.domain.PlaceId;
 import com.pawmap.place.domain.PlaceImportJob;
 import com.pawmap.place.domain.PlaceImportJobRepository;
 import com.pawmap.place.domain.PlaceName;
@@ -201,9 +202,7 @@ class PlaceImportServiceIntegrationTest {
 		assertThat(result.status()).isEqualTo("SUCCEEDED");
 		assertThat(result.removalSkipped()).isFalse();
 		assertThat(result.counts().invalid()).isZero();
-		assertThat(jdbcTemplate.queryForList("SELECT source_record_id FROM place_pet_evidence WHERE source = 'MFDS'",
-				String.class))
-			.containsExactlyInAnyOrder("a|주소", "b|주소");
+		assertThat(activeRecordIds(PetDataSource.MFDS)).containsExactlyInAnyOrder("a|주소", "b|주소");
 	}
 
 	private static ImportedPlace mfds(String recordId, String name, Location location) {
@@ -237,7 +236,7 @@ class PlaceImportServiceIntegrationTest {
 			.orElseThrow();
 
 		assertThat(result.counts().evidenceRemoved()).isEqualTo(1);
-		assertThat(result.counts().placesDeleted()).isZero();
+		assertThat(result.counts().placesRetired()).isZero();
 		assertThat(result.removalSkipped()).isFalse();
 		assertThat(placeCount()).isEqualTo(3);
 		assertThat(evidenceCount(ktoPlaceId)).isEqualTo(1);
@@ -293,7 +292,7 @@ class PlaceImportServiceIntegrationTest {
 				kcisa("b", "베타공원", at(1)), kcisa("c", "감마미술관", at(2))), ImportTrigger.SCHEDULED);
 		long placeId = placeIdOf("A|old addr");
 		doThrow(new RuntimeException("행 처리 실패")).when(placeEvidenceSync)
-			.sync(argThat(p -> p != null && "A|new addr".equals(p.evidence().sourceRecordId().value())), any());
+			.sync(argThat(p -> p != null && "A|new addr".equals(p.evidence().sourceRecordId().value())), any(), any());
 
 		ImportJobResult result = importService
 			.importFrom(FakeSource.returning(kcisa("A|new addr", "알파카페", at(0)), kcisa("b", "베타공원", at(1)),
@@ -388,7 +387,7 @@ class PlaceImportServiceIntegrationTest {
 				"SELECT count(*) FROM place_pet_evidence WHERE source = 'KCISA' AND source_record_id = 'old'",
 				Integer.class))
 			.isEqualTo(1);
-		verify(placeEvidenceSync, never()).sync(argThat(p -> p.evidence().sourceRecordId().value().equals("a")), any());
+		verify(placeEvidenceSync, never()).sync(argThat(p -> p.evidence().sourceRecordId().value().equals("a")), any(), any());
 		verify(placeEvidenceSync, never()).remove(PetDataSource.KCISA, new SourceRecordId("old"));
 		assertThat(jdbcTemplate.queryForList("SELECT status, failure_reason FROM import_job ORDER BY id DESC LIMIT 1"))
 			.singleElement()
@@ -424,10 +423,9 @@ class PlaceImportServiceIntegrationTest {
 		assertThat(removeCalls).hasValue(1);
 		verify(placeEvidenceSync, times(1)).remove(any(), any());
 		// 행 반영은 제거보다 먼저 끝났다
-		verify(placeEvidenceSync, times(3)).sync(any(), any());
-		assertThat(jdbcTemplate.queryForObject(
-				"SELECT count(*) FROM place_pet_evidence WHERE source_record_id IN ('d', 'e', 'f')", Integer.class))
-			.isEqualTo(2);
+		verify(placeEvidenceSync, times(3)).sync(any(), any(), any());
+		// d, e, f 중 하나만 은퇴했다
+		assertThat(activeRecordIds(PetDataSource.KCISA)).hasSize(5).containsAnyOf("d", "e", "f");
 		assertThat(jdbcTemplate.queryForObject("SELECT status FROM import_job ORDER BY id DESC LIMIT 1", String.class))
 			.isEqualTo("FAILED");
 		// 중단된 작업은 기준이 되지 않는다. 기준은 여전히 앞의 6건이다
@@ -507,21 +505,166 @@ class PlaceImportServiceIntegrationTest {
 	}
 
 	@Test
-	void 마지막_근거가_사라지면_장소를_지운다() {
+	void lastEvidenceMissingRetiresPlaceInsteadOfDeleting() {
 		importService.importFrom(FakeSource.returning(kcisa("a", "알파카페", at(0)), kcisa("b", "베타공원", at(1)),
 				kcisa("c", "감마미술관", at(2)), kcisa("d", "델타식당", at(3))), ImportTrigger.SCHEDULED);
+		long placeId = placeIdOf("d");
 
 		ImportJobResult result = importService
 			.importFrom(FakeSource.returning(kcisa("a", "알파카페", at(0)), kcisa("b", "베타공원", at(1)),
 					kcisa("c", "감마미술관", at(2))), ImportTrigger.SCHEDULED)
 			.orElseThrow();
 
-		assertThat(result.counts().placesDeleted()).isEqualTo(1);
+		assertThat(result.counts().placesRetired()).isEqualTo(1);
 		assertThat(result.counts().evidenceRemoved()).isZero();
+		assertThat(jdbcTemplate.queryForObject("SELECT places_retired FROM import_job WHERE id = ?", Integer.class,
+				result.id()))
+			.isEqualTo(1);
+		// 행과 남은 근거는 그대로 있고 은퇴 상태다
+		assertThat(placeCount()).isEqualTo(4);
+		assertThat(placeIdOf("d")).isEqualTo(placeId);
+		assertThat(isRetired(placeId)).isTrue();
+		assertThat(nearbyIds(at(3))).doesNotContain(placeId);
+		assertThat(activeRecordIds(PetDataSource.KCISA)).containsExactlyInAnyOrder("a", "b", "c");
+	}
+
+	@Test
+	void retiredRecordIsNotCountedInNextBaseline() {
+		importService.importFrom(FakeSource.returning(kcisa("a", "알파카페", at(0)), kcisa("b", "베타공원", at(1)),
+				kcisa("c", "감마미술관", at(2))), ImportTrigger.SCHEDULED);
+		ImportJobResult retiring = importService
+			.importFrom(FakeSource.returning(kcisa("a", "알파카페", at(0)), kcisa("b", "베타공원", at(1))),
+					ImportTrigger.SCHEDULED)
+			.orElseThrow();
+		assertThat(retiring.counts().placesRetired()).isEqualTo(1);
+		clearInvocations(placeEvidenceSync);
+
+		// c 는 여전히 원본에 없다. 은퇴한 c 는 기준 집합·알려진 레코드에 없어 다시 제거 대상이 되지 않는다
+		FakeSource next = FakeSource.returning(kcisa("a", "알파카페", at(0)), kcisa("b", "베타공원", at(1)));
+		ImportJobResult result = importService.importFrom(next, ImportTrigger.SCHEDULED).orElseThrow();
+
+		assertThat(result.removalSkipped()).isFalse();
+		assertThat(result.counts().placesRetired()).isZero();
+		assertThat(result.counts().evidenceRemoved()).isZero();
+		verify(placeEvidenceSync, never()).remove(any(), any());
+		assertThat(next.receivedKnown).containsOnlyKeys("a", "b");
+		assertThat(jobs.lastCompletedFetchedCount(PetDataSource.KCISA)).hasValue(2);
+	}
+
+	@Test
+	void sameRecordReturningRevivesPlaceWithSameId() {
+		importService.importFrom(FakeSource.returning(kcisa("a", "알파카페", at(0)), kcisa("b", "베타공원", at(1)),
+				kcisa("c", "감마미술관", at(2))), ImportTrigger.SCHEDULED);
+		long placeId = placeIdOf("c");
+		importService.importFrom(FakeSource.returning(kcisa("a", "알파카페", at(0)), kcisa("b", "베타공원", at(1))),
+				ImportTrigger.SCHEDULED);
+		assertThat(isRetired(placeId)).isTrue();
+
+		ImportJobResult result = importService
+			.importFrom(FakeSource.returning(kcisa("a", "알파카페", at(0)), kcisa("b", "베타공원", at(1)),
+					kcisa("c", "감마미술관", at(2), "목줄 착용")), ImportTrigger.SCHEDULED)
+			.orElseThrow();
+
+		assertThat(result.counts()).isEqualTo(new ImportCounts(3, 3, 0, 1, 2, 0, 0, 0, 0));
 		assertThat(placeCount()).isEqualTo(3);
-		assertThat(jdbcTemplate.queryForObject(
-				"SELECT count(*) FROM place_pet_evidence WHERE source_record_id = 'd'", Integer.class))
-			.isZero();
+		assertThat(placeIdOf("c")).isEqualTo(placeId);
+		assertThat(isRetired(placeId)).isFalse();
+		assertThat(nearbyIds(at(2))).containsExactly(placeId);
+		assertThat(jdbcTemplate.queryForObject("SELECT conditions FROM place_pet_evidence WHERE place_id = ?",
+				String.class, placeId))
+			.isEqualTo("목줄 착용");
+	}
+
+	@Test
+	void renamedRecordWithin100mRevivesRetiredPlaceAndDropsLeftover() {
+		importService.importFrom(FakeSource.returning(kcisa("a", "알파카페", at(0)), kcisa("b", "베타공원", at(1)),
+				kcisa("C|old addr", "감마미술관", at(2))), ImportTrigger.SCHEDULED);
+		long placeId = placeIdOf("C|old addr");
+		importService.importFrom(FakeSource.returning(kcisa("a", "알파카페", at(0)), kcisa("b", "베타공원", at(1))),
+				ImportTrigger.SCHEDULED);
+		assertThat(isRetired(placeId)).isTrue();
+		Location fiftyMetersNorth = new Location(at(2).lat() + 0.00045, at(2).lng());
+
+		ImportJobResult result = importService
+			.importFrom(FakeSource.returning(kcisa("a", "알파카페", at(0)), kcisa("b", "베타공원", at(1)),
+					kcisa("C|new addr", "감마 미술관", fiftyMetersNorth)), ImportTrigger.SCHEDULED)
+			.orElseThrow();
+
+		assertThat(result.counts()).isEqualTo(new ImportCounts(3, 3, 0, 1, 2, 0, 0, 0, 0));
+		assertThat(placeCount()).isEqualTo(3);
+		assertThat(isRetired(placeId)).isFalse();
+		assertThat(jdbcTemplate.queryForList(
+				"SELECT source || ':' || source_record_id FROM place_pet_evidence WHERE place_id = ?", String.class,
+				placeId))
+			.containsExactly("KCISA:C|new addr");
+	}
+
+	@Test
+	void otherSourceReviveKeepsOriginalRecordLinkedToSamePlace() {
+		importService.importFrom(FakeSource.returning(kcisa("X", "남이섬", NAMI), kcisa("a", "알파카페", at(0)),
+				kcisa("b", "베타공원", at(1))), ImportTrigger.SCHEDULED);
+		long namiId = placeIdOf("X");
+		importService.importFrom(FakeSource.returning(kcisa("a", "알파카페", at(0)), kcisa("b", "베타공원", at(1))),
+				ImportTrigger.SCHEDULED);
+		assertThat(isRetired(namiId)).isTrue();
+		Location fiftyMetersNorth = new Location(NAMI.lat() + 0.00045, NAMI.lng());
+
+		// 다른 출처(KTO)의 이웃 레코드가 은퇴한 장소를 되살린다. 원래 KCISA 근거는 지우지 않는다
+		importService.importFrom(FakeSource.returning(kto("k", "남이섬노래박물관", fiftyMetersNorth)).as(PetDataSource.KTO),
+				ImportTrigger.SCHEDULED);
+		assertThat(isRetired(namiId)).isFalse();
+		assertThat(evidencesOf(namiId)).containsExactly("KCISA:X", "KTO:k");
+
+		// 원래 레코드 X 가 돌아오면 레코드 ID 로 같은 장소에 붙는다
+		importService.importFrom(FakeSource.returning(kcisa("X", "남이섬", NAMI), kcisa("a", "알파카페", at(0)),
+				kcisa("b", "베타공원", at(1))), ImportTrigger.SCHEDULED);
+
+		assertThat(placeIdOf("X")).isEqualTo(namiId);
+		assertThat(evidencesOf(namiId)).containsExactly("KCISA:X", "KTO:k");
+	}
+
+	private List<String> evidencesOf(long placeId) {
+		return jdbcTemplate.queryForList(
+				"SELECT source || ':' || source_record_id FROM place_pet_evidence WHERE place_id = ? ORDER BY 1",
+				String.class, placeId);
+	}
+
+	@Test
+	void neighborArrivingFirstCannotStealRetiredPlaceWhenOriginalIsSeen() {
+		importService.importFrom(FakeSource.returning(kcisa("X", "남이섬", NAMI), kcisa("a", "알파카페", at(0)),
+				kcisa("b", "베타공원", at(1))), ImportTrigger.SCHEDULED);
+		long namiId = placeIdOf("X");
+		importService.importFrom(FakeSource.returning(kcisa("a", "알파카페", at(0)), kcisa("b", "베타공원", at(1))),
+				ImportTrigger.SCHEDULED);
+		assertThat(isRetired(namiId)).isTrue();
+		Location fiftyMetersNorth = new Location(NAMI.lat() + 0.00045, NAMI.lng());
+
+		// 이웃 Y 가 원래 레코드 X 보다 먼저 온다
+		ImportJobResult result = importService
+			.importFrom(FakeSource.returning(kcisa("Y", "남이섬노래박물관", fiftyMetersNorth), kcisa("X", "남이섬", NAMI),
+					kcisa("a", "알파카페", at(0)), kcisa("b", "베타공원", at(1))), ImportTrigger.SCHEDULED)
+			.orElseThrow();
+
+		assertThat(result.counts()).isEqualTo(new ImportCounts(4, 4, 1, 1, 2, 0, 0, 0, 0));
+		assertThat(placeCount()).isEqualTo(4);
+		assertThat(placeIdOf("X")).isEqualTo(namiId);
+		assertThat(placeIdOf("Y")).isNotEqualTo(namiId);
+		assertThat(isRetired(namiId)).isFalse();
+		assertThat(evidenceCount(namiId)).isEqualTo(1);
+	}
+
+	@Test
+	void retiredPlaceLeftoverIsNotRemovedAgain() {
+		importService.importFrom(FakeSource.returning(kcisa("a", "알파카페", at(0)), kcisa("b", "베타공원", at(1))),
+				ImportTrigger.SCHEDULED);
+		importService.importFrom(FakeSource.returning(kcisa("a", "알파카페", at(0))), ImportTrigger.SCHEDULED);
+		long placeId = placeIdOf("b");
+		assertThat(isRetired(placeId)).isTrue();
+
+		assertThat(placeEvidenceSync.remove(PetDataSource.KCISA, new SourceRecordId("b")))
+			.isEqualTo(SyncOutcome.NOT_FOUND);
+		assertThat(isRetired(placeId)).isTrue();
+		assertThat(evidenceCount(placeId)).isEqualTo(1);
 	}
 
 	@Test
@@ -535,7 +678,7 @@ class PlaceImportServiceIntegrationTest {
 
 		assertThat(result.status()).isEqualTo("SUCCEEDED");
 		assertThat(result.removalSkipped()).isTrue();
-		assertThat(result.counts().placesDeleted()).isZero();
+		assertThat(result.counts().placesRetired()).isZero();
 		assertThat(result.counts().evidenceRemoved()).isZero();
 		assertThat(placeCount()).isEqualTo(4);
 		assertThat(jdbcTemplate.queryForObject("SELECT removal_skipped FROM import_job WHERE id = ?",
@@ -631,7 +774,7 @@ class PlaceImportServiceIntegrationTest {
 		assertThat(partial.status()).isEqualTo("SUCCEEDED");
 		assertThat(partial.removalSkipped()).isFalse();
 		assertThat(partial.counts().failed()).isEqualTo(failingRemovals);
-		assertThat(partial.counts().placesDeleted()).isEqualTo(4 - failingRemovals);
+		assertThat(partial.counts().placesRetired()).isEqualTo(4 - failingRemovals);
 		assertThat(kcisaRecordIds()).hasSize(4 + failingRemovals);
 		assertThat(jobs.lastCompletedFetchedCount(PetDataSource.KCISA)).hasValue(8);
 		removalBroken.set(false);
@@ -650,7 +793,7 @@ class PlaceImportServiceIntegrationTest {
 			.orElseThrow();
 		assertThat(recovered.removalSkipped()).isFalse();
 		assertThat(recovered.counts().failed()).isZero();
-		assertThat(recovered.counts().placesDeleted()).isEqualTo(failingRemovals);
+		assertThat(recovered.counts().placesRetired()).isEqualTo(failingRemovals);
 		assertThat(kcisaRecordIds()).containsExactlyInAnyOrder("a", "b", "c", "d");
 		assertThat(jobs.lastCompletedFetchedCount(PetDataSource.KCISA)).hasValue(4);
 	}
@@ -742,7 +885,7 @@ class PlaceImportServiceIntegrationTest {
 				throw new RuntimeException("행 처리 실패");
 			}
 			return invocation.callRealMethod();
-		}).when(placeEvidenceSync).sync(any(), any());
+		}).when(placeEvidenceSync).sync(any(), any(), any());
 
 		ImportJobResult partial = importService
 			.importFrom(FakeSource.returning(kcisa("e", "엡실론길", at(4)), kcisa("f", "제타숲", at(5))),
@@ -782,7 +925,7 @@ class PlaceImportServiceIntegrationTest {
 
 		assertThat(result.removalSkipped()).isTrue();
 		assertThat(result.counts().evidenceRemoved()).isZero();
-		assertThat(result.counts().placesDeleted()).isZero();
+		assertThat(result.counts().placesRetired()).isZero();
 		assertThat(placeCount()).isEqualTo(3);
 		assertThat(jdbcTemplate.queryForObject(
 				"SELECT count(*) FROM place_pet_evidence WHERE source_record_id = 'A|old addr'", Integer.class))
@@ -792,7 +935,7 @@ class PlaceImportServiceIntegrationTest {
 	@Test
 	void 한_행이_실패해도_나머지를_가져온다() {
 		doThrow(new RuntimeException("행 처리 실패")).when(placeEvidenceSync)
-			.sync(argThat(p -> p != null && "실패".equals(p.name().value())), any());
+			.sync(argThat(p -> p != null && "실패".equals(p.name().value())), any(), any());
 
 		ImportJobResult result = importService
 			.importFrom(FakeSource.returning(kcisa("x", "실패", at(0)), kcisa("a", "알파카페", at(1))),
@@ -1058,9 +1201,30 @@ class PlaceImportServiceIntegrationTest {
 				sourceRecordId);
 	}
 
+	/** ACTIVE 장소의 KCISA 근거 레코드. 은퇴한 장소의 남은 근거는 빼고 센다 */
 	private List<String> kcisaRecordIds() {
-		return jdbcTemplate.queryForList("SELECT source_record_id FROM place_pet_evidence WHERE source = 'KCISA'",
-				String.class);
+		return activeRecordIds(PetDataSource.KCISA);
+	}
+
+	/** ACTIVE 장소에 붙은 이 출처의 근거 레코드. 은퇴한 장소의 남은 근거는 빼고 센다 */
+	private List<String> activeRecordIds(PetDataSource source) {
+		return jdbcTemplate.queryForList("""
+				SELECT e.source_record_id FROM place_pet_evidence e
+				JOIN place p ON p.id = e.place_id AND p.status = 'ACTIVE'
+				WHERE e.source = ?""", String.class, source.name());
+	}
+
+	private boolean isRetired(long placeId) {
+		return new TransactionTemplate(transactionManager)
+			.execute(status -> placeRepository.findById(new PlaceId(placeId)).orElseThrow().isRetired());
+	}
+
+	private List<Long> nearbyIds(Location center) {
+		return new TransactionTemplate(transactionManager).execute(status -> placeRepository
+			.findNearby(center, new SearchRadius(100))
+			.stream()
+			.map(p -> p.id().orElseThrow().value())
+			.toList());
 	}
 
 	private int placeCount() {
