@@ -9,6 +9,9 @@ public enum PetDataSource {
 	KTO,
 
 	/** 한국문화정보원 전국 반려동물 동반 가능 문화시설 데이터 */
-	KCISA
+	KCISA,
+
+	/** 식품의약품안전처 반려동물 동반출입 음식점 (식품안전나라) */
+	MFDS
 
 }
