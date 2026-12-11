@@ -243,7 +243,9 @@ public class PlaceImportService {
 		// 행을 먼저 반영하고 사라진 레코드는 그 뒤에 제거한다. 제거를 먼저 하면, 이름·주소가 바뀐 레코드의 새 행 반영이
 		// 실패했을 때 옛 근거만 지워져 장소가 사라진다. 대신 이번에 제거될 레코드(retiring)를 반영에 넘겨, 그 근거만 남은
 		// 장소에 새 레코드를 합칠 수 있게 한다. 그래야 옛 근거가 다른 출처와 합쳐진 장소나 이 출처만의 장소에 남아 있어도
-		// 중복 장소가 생기지 않고 장소 id 가 유지된다. 제거는 반영에 실패한 행이 없을 때만 한다
+		// 중복 장소가 생기지 않고 장소 id 가 유지된다. 제거는 반영에 실패한 행이 없을 때만 한다.
+		// 이번에 받은 레코드(seen)도 넘겨, 은퇴한 장소의 남은 근거 레코드가 이번에 돌아왔으면 이웃 레코드가 그 장소를
+		// 가로채지 못하게 한다
 		Set<String> seen = fetched.seenRecordIds();
 		boolean removalAllowedByFetch = removalPolicy.allowsRemoval(seen.size(), baseline.size(), reference,
 				fetched.invalid());
@@ -260,7 +262,7 @@ public class PlaceImportService {
 			}
 			index++;
 			try {
-				tally.merge(evidenceSync.sync(place, retiring), 1, Integer::sum);
+				tally.merge(evidenceSync.sync(place, retiring, seen), 1, Integer::sum);
 			}
 			catch (RuntimeException e) {
 				failed++;
@@ -299,7 +301,7 @@ public class PlaceImportService {
 		ImportCounts counts = new ImportCounts(fetched.rawRows(), confirmed,
 				count(tally, SyncOutcome.REGISTERED), count(tally, SyncOutcome.MERGED),
 				count(tally, SyncOutcome.UPDATED), count(tally, SyncOutcome.EVIDENCE_REMOVED),
-				count(tally, SyncOutcome.PLACE_DELETED), fetched.invalid(), failed);
+				count(tally, SyncOutcome.PLACE_RETIRED), fetched.invalid(), failed);
 		try {
 			return Optional.of(jobs.succeed(jobId, counts, removalSkipped));
 		}
