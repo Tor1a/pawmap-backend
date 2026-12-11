@@ -2,6 +2,7 @@ package com.pawmap.place.presentation;
 
 import java.util.List;
 
+import com.pawmap.member.presentation.WebMvcSecurityTestConfiguration;
 import com.pawmap.place.application.PlaceQueryService;
 import com.pawmap.place.application.SearchNearbyPlacesQuery;
 import org.junit.jupiter.api.Test;
@@ -10,6 +11,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -27,6 +29,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * DB 없이 요청 파라미터 변환만 검증한다. (전체 동작은 PlaceApiIntegrationTest)
  */
 @WebMvcTest(PlaceController.class)
+// 슬라이스 테스트는 @Configuration을 읽지 않으므로 실제 보안 설정을 가져와 공개 경로임을 함께 확인한다
+@Import(WebMvcSecurityTestConfiguration.class)
 class PlaceControllerTest {
 
 	@Autowired

@@ -6,10 +6,12 @@ import com.pawmap.geocoding.application.LocationCandidateResult;
 import com.pawmap.geocoding.application.LocationSearchFailedException;
 import com.pawmap.geocoding.application.LocationSearchUnavailableException;
 import com.pawmap.geocoding.application.SearchLocationsService;
+import com.pawmap.member.presentation.WebMvcSecurityTestConfiguration;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -22,6 +24,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(LocationController.class)
+// 슬라이스 테스트는 @Configuration을 읽지 않으므로 실제 보안 설정을 가져와 공개 경로임을 함께 확인한다
+@Import(WebMvcSecurityTestConfiguration.class)
 class LocationControllerTest {
 
 	@Autowired
