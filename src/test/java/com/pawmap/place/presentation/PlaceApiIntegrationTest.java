@@ -169,6 +169,18 @@ class PlaceApiIntegrationTest {
 	}
 
 	@Test
+	void 은퇴한_장소는_상세_404이고_반경_검색에_없다() throws Exception {
+		Place place = PlaceFixtures.place("은퇴한 공원", null, new Location(37.5670, 126.9780), PetType.DOG);
+		place.retire();
+		long id = saveAndClear(place).id().orElseThrow().value();
+
+		mockMvc.perform(get("/api/places/{id}", id)).andExpect(status().isNotFound());
+		mockMvc.perform(get("/api/places").param("lat", "37.5665").param("lng", "126.9780"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$[*].name", not(org.hamcrest.Matchers.hasItem("은퇴한 공원"))));
+	}
+
+	@Test
 	void 카카오_장소와_연결된_장소는_kakaoPlaceId를_반환한다() throws Exception {
 		Place place = PlaceFixtures.place("브릭야드", null, new Location(37.5281, 127.4373), PetType.DOG);
 		place.linkKakaoPlace(new KakaoPlaceId("1843265871"), Instant.parse("2026-12-09T00:00:00Z"));
@@ -293,6 +305,48 @@ class PlaceApiIntegrationTest {
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.petDedicated").value(false))
 			.andExpect(jsonPath("$.petPolicies", hasSize(1)));
+	}
+
+	@Test
+	void 목록과_상세의_reviewSummary는_장소별_리뷰_수를_반환한다() throws Exception {
+		Place two = save("리뷰 둘 카페", null, 37.5670, 126.9780, PetType.DOG);
+		Place one = save("리뷰 하나 카페", null, 37.5672, 126.9780, PetType.DOG);
+		Place none = save("리뷰 없는 카페", null, 37.5674, 126.9780, PetType.DOG);
+		long m1 = member("a");
+		long m2 = member("b");
+		review(two, m1, true);
+		review(two, m2, false);
+		review(one, m1, true);
+
+		mockMvc.perform(get("/api/places").param("lat", "37.5665").param("lng", "126.9780"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$[?(@.name=='리뷰 둘 카페')].reviewSummary.reviewCount").value(2))
+			.andExpect(jsonPath("$[?(@.name=='리뷰 둘 카페')].reviewSummary.revisitCount").value(1))
+			.andExpect(jsonPath("$[?(@.name=='리뷰 하나 카페')].reviewSummary.reviewCount").value(1))
+			.andExpect(jsonPath("$[?(@.name=='리뷰 없는 카페')].reviewSummary.reviewCount").value(0));
+
+		mockMvc.perform(get("/api/places/{id}", two.id().orElseThrow().value()))
+			.andExpect(jsonPath("$.reviewSummary.reviewCount").value(2))
+			.andExpect(jsonPath("$.reviewSummary.pets.DOG").value(2))
+			.andExpect(jsonPath("$.reviewSummary.sizes.SMALL").value(2));
+		mockMvc.perform(get("/api/places/{id}", none.id().orElseThrow().value()))
+			.andExpect(jsonPath("$.reviewSummary.reviewCount").value(0))
+			.andExpect(jsonPath("$.reviewSummary.visitedAreas.PARTIAL").value(0));
+	}
+
+	private long member(String nickname) {
+		return jdbcTemplate.queryForObject("""
+				INSERT INTO member (provider, provider_user_id, nickname, role, status, joined_at)
+				VALUES ('KAKAO', ?, ?, 'USER', 'ACTIVE', now()) RETURNING id
+				""", Long.class, "place-api-" + nickname, nickname);
+	}
+
+	private void review(Place place, long memberId, boolean revisit) {
+		jdbcTemplate.update("""
+				INSERT INTO review (place_id, member_id, with_dog, with_cat, size_small, size_medium, size_large,
+				                    visited_area, revisit, created_at, updated_at)
+				VALUES (?, ?, true, false, true, false, false, 'INDOOR', ?, now(), now())
+				""", place.id().orElseThrow().value(), memberId, revisit);
 	}
 
 	private Place save(String name, Address address, double lat, double lng, PetType... pets) {
