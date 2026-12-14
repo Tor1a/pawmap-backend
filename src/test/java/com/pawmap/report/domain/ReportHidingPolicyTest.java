@@ -10,8 +10,8 @@ class ReportHidingPolicyTest {
 	private final ReportHidingPolicy policy = new ReportHidingPolicy();
 
 	@ParameterizedTest
-	@CsvSource({ "0, false", "2, false", "3, true", "4, true" })
-	void hidesFromThreeDistinctReporters(long reportCount, boolean hide) {
+	@CsvSource({ "0, false", "9, false", "10, true", "11, true" })
+	void hidesFromTenDistinctReporters(long reportCount, boolean hide) {
 		assertThat(policy.shouldHide(reportCount)).isEqualTo(hide);
 	}
 

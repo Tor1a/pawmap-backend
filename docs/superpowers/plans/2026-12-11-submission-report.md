@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 회원이 지도에 없는 장소를 리뷰와 함께 제보하고, 제보 장소·리뷰를 신고해 3명이 신고하면 자동으로 숨긴다.
+**Goal:** 회원이 지도에 없는 장소를 리뷰와 함께 제보하고, 제보 장소·리뷰를 신고해 3명(2026-12-14 대표 결정으로 10명으로 변경)이 신고하면 자동으로 숨긴다.
 
 **Architecture:** place에 `USER` 출처와 `HIDDEN` 상태, 제보용 같은 장소 판별을 더한다. 제보는 `PlaceSubmitted` 이벤트로 review가 리뷰를
 만들고, 새 `report` 컨텍스트가 `ReportThresholdReached` 이벤트로 place·review 숨김을 일으킨다. 이벤트 수신기는 받는 쪽 presentation에 둔다.
@@ -133,13 +133,13 @@
 - `ReportReason`: NOT_EXIST, PETS_NOT_ALLOWED, DUPLICATE, OTHER(장소) / ABUSIVE, ADVERTISEMENT, UNRELATED, OTHER(리뷰). `OTHER`는 둘 다 허용. `Report.file(ReportTarget, ReporterId, ReportReason, ReportMemo|null, Instant)`가 짝을 검증.
 - `ReportService.report(long memberId, ReportCommand(String targetType, long targetId, String reason, String memo)): void`
   - 대상 없음 404 → 자기 글 403 → 중복 409(사전 확인 + 유일 제약).
-  - 저장 → `countByTarget >= 3`이면 `ReportThresholdReached(String targetType, long targetId)`.
-- `ReportThresholdReached` 상수 `THRESHOLD = 3`.
+  - 저장 → `countByTarget >= 3`(2026-12-14 대표 결정으로 10명으로 변경)이면 `ReportThresholdReached(String targetType, long targetId)`.
+- `ReportThresholdReached` 상수 `THRESHOLD = 3` (2026-12-14 대표 결정으로 10명으로 변경, 실제 위치: `ReportHidingPolicy.THRESHOLD = 10`).
 
 - [ ] **Step 1: 실패 테스트**
   - `ReportTest`: `placeReasonOnReviewRejected`, `otherAllowedForBoth`, `memoBlankBecomesEmpty`, `memoOver200Rejected`.
   - API 통합:
-    - 숨김: `threeDistinctReportersHidePlace`(→ 상세 404, 검색 제외), `threeReportersHideReview`(→ 목록·요약 제외), `reportOnHiddenTarget404`.
+    - 숨김: `threeDistinctReportersHidePlace`(2026-12-14 대표 결정으로 10명으로 변경, 새 이름 `thresholdDistinctReportersHidePlace`)(→ 상세 404, 검색 제외), `threeReportersHideReview`(새 이름 `thresholdReportersHideReview`)(→ 목록·요약 제외), `reportOnHiddenTarget404`.
     - 거부: `duplicateReport409`, `selfReport403`(제보자, 리뷰 작성자), `publicPlaceReport404`, `reasonMismatch400`, `withoutToken401`.
 - [ ] **Step 2: 실패 확인** — `--tests 'com.pawmap.report.*'`
 - [ ] **Step 3: 구현**
