@@ -8,7 +8,7 @@ package com.pawmap.report.domain;
 public class ReportHidingPolicy {
 
 	/** 숨기는 신고 수 (서로 다른 회원) */
-	public static final int THRESHOLD = 3;
+	public static final int THRESHOLD = 10;
 
 	public boolean shouldHide(long reportCount) {
 		return reportCount >= THRESHOLD;

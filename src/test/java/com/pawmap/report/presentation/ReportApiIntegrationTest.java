@@ -6,6 +6,7 @@ import com.jayway.jsonpath.JsonPath;
 import com.pawmap.TestcontainersConfiguration;
 import com.pawmap.member.application.TokenIssuer;
 import com.pawmap.place.domain.PlaceRepository;
+import com.pawmap.report.domain.ReportHidingPolicy;
 import com.pawmap.review.ReviewTestSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,6 +41,9 @@ class ReportApiIntegrationTest {
 	private static final String DOG_REVIEW = """
 			{"pets":["DOG"],"sizes":["SMALL"],"visitedArea":"INDOOR","revisit":true}""";
 
+	/** 자동 숨김 기준(서로 다른 회원 수). 2026-12-14 대표 결정으로 10명. */
+	private static final int THRESHOLD = ReportHidingPolicy.THRESHOLD;
+
 	@Autowired
 	MockMvc mockMvc;
 
@@ -68,14 +72,16 @@ class ReportApiIntegrationTest {
 	}
 
 	@Test
-	void threeDistinctReportersHidePlace() throws Exception {
+	void thresholdDistinctReportersHidePlace() throws Exception {
 		long place = support.userPlace(support.member("제보자"));
 
-		report(support.member("신고1"), "PLACE", place, "NOT_EXIST", null).andExpect(status().isCreated());
-		report(support.member("신고2"), "PLACE", place, "PETS_NOT_ALLOWED", "고양이 안 됨").andExpect(status().isCreated());
+		report(support.member("신고1"), "PLACE", place, "PETS_NOT_ALLOWED", "고양이 안 됨").andExpect(status().isCreated());
+		for (int i = 2; i < THRESHOLD; i++) {
+			report(support.member("신고" + i), "PLACE", place, "NOT_EXIST", null).andExpect(status().isCreated());
+		}
 		mockMvc.perform(get("/api/places/{id}", place)).andExpect(status().isOk());
 
-		report(support.member("신고3"), "PLACE", place, "OTHER", null).andExpect(status().isCreated());
+		report(support.member("신고" + THRESHOLD), "PLACE", place, "OTHER", null).andExpect(status().isCreated());
 
 		mockMvc.perform(get("/api/places/{id}", place)).andExpect(status().isNotFound());
 		mockMvc.perform(get("/api/places").param("lat", "37.5665").param("lng", "126.9780"))
@@ -83,14 +89,18 @@ class ReportApiIntegrationTest {
 	}
 
 	@Test
-	void threeReportersHideReview() throws Exception {
+	void thresholdReportersHideReview() throws Exception {
 		long place = support.place();
 		long author = support.member("작성자");
 		long review = writeReview(author, place);
 
-		for (int i = 1; i <= 3; i++) {
+		for (int i = 1; i < THRESHOLD; i++) {
 			report(support.member("신고" + i), "REVIEW", review, "ABUSIVE", null).andExpect(status().isCreated());
 		}
+		mockMvc.perform(get("/api/places/{id}/reviews", place)).andExpect(jsonPath("$.totalElements").value(1));
+		mockMvc.perform(get("/api/places/{id}/review-summary", place)).andExpect(jsonPath("$.reviewCount").value(1));
+
+		report(support.member("신고" + THRESHOLD), "REVIEW", review, "ABUSIVE", null).andExpect(status().isCreated());
 
 		mockMvc.perform(get("/api/places/{id}/reviews", place)).andExpect(jsonPath("$.totalElements").value(0));
 		mockMvc.perform(get("/api/places/{id}/review-summary", place)).andExpect(jsonPath("$.reviewCount").value(0));
@@ -102,11 +112,12 @@ class ReportApiIntegrationTest {
 	@Test
 	void reportOnHiddenTarget404() throws Exception {
 		long place = support.userPlace(support.member("제보자"));
-		for (int i = 1; i <= 3; i++) {
+		for (int i = 1; i <= THRESHOLD; i++) {
 			report(support.member("신고" + i), "PLACE", place, "NOT_EXIST", null).andExpect(status().isCreated());
 		}
 
-		report(support.member("신고4"), "PLACE", place, "NOT_EXIST", null).andExpect(status().isNotFound());
+		report(support.member("신고" + (THRESHOLD + 1)), "PLACE", place, "NOT_EXIST", null)
+			.andExpect(status().isNotFound());
 	}
 
 	@Test
@@ -182,16 +193,18 @@ class ReportApiIntegrationTest {
 	}
 
 	@Test
-	void twoConcurrentReportsAfterOneStillHidePlace() throws Exception {
+	void lastTwoConcurrentReportsStillHidePlace() throws Exception {
 		for (int round = 0; round < 5; round++) {
 			long place = support.userPlace(support.member("제보자"));
-			report(support.member("신고1"), "PLACE", place, "NOT_EXIST", null).andExpect(status().isCreated());
-			long second = support.member("신고2");
-			long third = support.member("신고3");
+			for (int i = 1; i <= THRESHOLD - 2; i++) {
+				report(support.member("신고" + i), "PLACE", place, "NOT_EXIST", null).andExpect(status().isCreated());
+			}
+			long nextToLast = support.member("신고" + (THRESHOLD - 1));
+			long last = support.member("신고" + THRESHOLD);
 
 			List<MvcResult> results = concurrently(
-					List.of(() -> report(second, "PLACE", place, "NOT_EXIST", null).andReturn(),
-							() -> report(third, "PLACE", place, "NOT_EXIST", null).andReturn()));
+					List.of(() -> report(nextToLast, "PLACE", place, "NOT_EXIST", null).andReturn(),
+							() -> report(last, "PLACE", place, "NOT_EXIST", null).andReturn()));
 
 			assertThat(results).allSatisfy(r -> assertThat(r.getResponse().getStatus()).isEqualTo(201));
 			assertThat(jdbcTemplate.queryForObject("SELECT status FROM place WHERE id = ?", String.class, place))
