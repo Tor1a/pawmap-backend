@@ -230,6 +230,8 @@ class PlaceApiIntegrationTest {
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.allowedPets", empty()))
 			.andExpect(jsonPath("$.petDedicated").value(false))
+			.andExpect(jsonPath("$.sizeAllowance").value("UNKNOWN"))
+			.andExpect(jsonPath("$.extraFeeStatus").value("UNKNOWN"))
 			.andExpect(jsonPath("$.petPolicies", empty()));
 		mockMvc.perform(get("/api/places").param("lat", "37.5665").param("lng", "126.9780"))
 			.andExpect(status().isOk())
@@ -278,7 +280,14 @@ class PlaceApiIntegrationTest {
 				.andExpect(jsonPath(path + ".petPolicies[1].sizeLimit").value("15kg 이하"))
 				.andExpect(jsonPath(path + ".petPolicies[1].conditions").value("야외만 반려동물 동반 가능"))
 				.andExpect(jsonPath(path + ".petPolicies[1].extraFee").value("1마리당 5,000원"))
-				.andExpect(jsonPath(path + ".petPolicies[1].verifiedOn").value("2022-11-30"));
+				.andExpect(jsonPath(path + ".petPolicies[1].verifiedOn").value("2022-11-30"))
+				// 크기·요금은 원문이 있는 KCISA 근거가 정하고, 원문이 없는 KTO 근거는 비교에서 빠진다
+				.andExpect(jsonPath(path + ".sizeAllowance").value("UP_TO_MEDIUM"))
+				.andExpect(jsonPath(path + ".extraFeeStatus").value("CHARGED"))
+				.andExpect(jsonPath(path + ".petPolicies[0].decidesSize").value(false))
+				.andExpect(jsonPath(path + ".petPolicies[0].decidesExtraFee").value(false))
+				.andExpect(jsonPath(path + ".petPolicies[1].decidesSize").value(true))
+				.andExpect(jsonPath(path + ".petPolicies[1].decidesExtraFee").value(true));
 		}
 	}
 
