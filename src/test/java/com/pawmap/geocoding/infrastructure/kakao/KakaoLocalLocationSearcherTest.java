@@ -2,6 +2,7 @@ package com.pawmap.geocoding.infrastructure.kakao;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.springframework.test.web.client.ExpectedCount.once;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
@@ -30,6 +31,7 @@ import com.pawmap.geocoding.application.LocationSearchFailedException;
 import com.pawmap.geocoding.domain.Coordinates;
 import com.pawmap.geocoding.domain.LocationCandidate;
 import com.pawmap.geocoding.domain.NearbyPlace;
+import com.pawmap.geocoding.domain.PlaceKind;
 import com.pawmap.geocoding.domain.SearchKeyword;
 
 class KakaoLocalLocationSearcherTest {
@@ -460,4 +462,49 @@ class KakaoLocalLocationSearcherTest {
 		assertThat(searcher(KEY).isAvailable()).isTrue();
 	}
 
+
+	@Test
+	void 키워드_결과는_카테고리로_종류를_정하고_가게도_거르지_않고_돌려준다() {
+		server.expect(requestTo(startsWith(BASE)))
+			.andRespond(withSuccess("""
+					{"documents":[
+					 {"place_name":"가나카페 본점","category_group_code":"CE7",
+					  "category_name":"음식점 > 카페 > 커피전문점 > 가나카페","x":"127.0","y":"37.0"},
+					 {"place_name":"다라역","category_group_code":"",
+					  "category_name":"교통,수송 > 기차,철도 > 기차역 > KTX정차역","x":"127.1","y":"37.1"},
+					 {"place_name":"다라역 1호선","category_group_code":"SW8",
+					  "category_name":"교통,수송 > 지하철,전철 > 수도권1호선","x":"127.2","y":"37.2"}
+					]}
+					""", MediaType.APPLICATION_JSON));
+
+		List<LocationCandidate> result = searcher(KEY).searchPlaces(keyword("다라역"), 15);
+
+		assertThat(result).extracting(LocationCandidate::name, LocationCandidate::placeKind)
+			.containsExactly(tuple("가나카페 본점", PlaceKind.STORE),
+					tuple("다라역", PlaceKind.STATION),
+					tuple("다라역 1호선", PlaceKind.STATION));
+	}
+
+	@Test
+	void 가게만_있는_응답도_변환_실패가_아니다() {
+		server.expect(requestTo(startsWith(BASE)))
+			.andRespond(withSuccess("""
+					{"documents":[{"place_name":"카페","category_group_code":"CE7",
+					 "category_name":"음식점 > 카페","x":"127.0","y":"37.0"}]}
+					""", MediaType.APPLICATION_JSON));
+
+		assertThat(searcher(KEY).searchPlaces(keyword("카페"), 15)).hasSize(1);
+	}
+
+	@Test
+	void 주변_장소_검색은_가게도_거르지_않는다() {
+		server.expect(requestTo(startsWith(BASE)))
+			.andRespond(withSuccess("""
+					{"documents":[{"id":"1","place_name":"가나카페","category_group_code":"CE7",
+					 "category_name":"음식점 > 카페","x":"127.0","y":"37.0"}]}
+					""", MediaType.APPLICATION_JSON));
+
+		assertThat(searcher(KEY).searchPlacesNear(keyword("가나카페"), new Coordinates(37.0, 127.0), 200, 15))
+			.containsExactly(new NearbyPlace("1", "가나카페", new Coordinates(37.0, 127.0)));
+	}
 }

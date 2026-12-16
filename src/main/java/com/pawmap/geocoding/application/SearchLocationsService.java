@@ -16,7 +16,7 @@ import org.springframework.stereotype.Service;
 public class SearchLocationsService {
 
 	static final int REGION_SIZE = 5;
-	static final int PLACE_SIZE = 10;
+	static final int PLACE_SIZE = 15; // 카카오 최대. 가게를 뺀 뒤 동네 후보와 합쳐 10개로 자른다
 
 	private static final Logger log = LoggerFactory.getLogger(SearchLocationsService.class);
 
@@ -36,8 +36,10 @@ public class SearchLocationsService {
 		if (regions == null && places == null) {
 			throw new LocationSearchFailedException("위치 검색에 모두 실패했습니다");
 		}
-		return LocationCandidates.merge(regions == null ? List.of() : regions, places == null ? List.of() : places,
-				LocationCandidates.MAX).stream().map(LocationCandidateResult::from).toList();
+		// 가게는 합치기 전에 뺀다. 그래야 가게가 10개 안의 자리를 차지하지 않는다.
+		List<LocationCandidate> keptPlaces = places == null ? List.of() : LocationCandidates.excludeStores(places);
+		return LocationCandidates.merge(regions == null ? List.of() : regions, keptPlaces, LocationCandidates.MAX)
+				.stream().map(LocationCandidateResult::from).toList();
 	}
 
 	/** 실패하면 null. 예외 메시지는 키·외부 응답이 섞일 수 있어 클래스명만 남긴다. */

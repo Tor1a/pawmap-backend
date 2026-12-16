@@ -58,7 +58,8 @@ public class KakaoLocalLocationSearcher implements LocationSearcher {
 		return parseDocuments("키워드", documents("키워드", body, KakaoKeywordResponse::documents), document -> {
 			String address = isBlank(document.roadAddressName()) ? document.addressName()
 					: document.roadAddressName();
-			return LocationCandidate.place(document.placeName(), address, coordinates(document.x(), document.y()));
+			return LocationCandidate.place(document.placeName(), address, coordinates(document.x(), document.y()),
+					KakaoPlaceKindClassifier.classify(document.categoryGroupCode(), document.categoryName()));
 		});
 	}
 
