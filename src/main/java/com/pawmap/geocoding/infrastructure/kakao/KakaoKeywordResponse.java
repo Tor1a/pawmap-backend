@@ -14,6 +14,8 @@ record KakaoKeywordResponse(List<Document> documents) {
 	@JsonIgnoreProperties(ignoreUnknown = true)
 	record Document(String id, @JsonProperty("place_name") String placeName,
 			@JsonProperty("road_address_name") String roadAddressName,
-			@JsonProperty("address_name") String addressName, String x, String y) {
+			@JsonProperty("address_name") String addressName, String x, String y,
+			@JsonProperty("category_group_code") String categoryGroupCode,
+			@JsonProperty("category_name") String categoryName) {
 	}
 }
