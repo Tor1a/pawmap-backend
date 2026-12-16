@@ -78,7 +78,7 @@ class PlaceControllerTest {
 	@Test
 	void 응답에_reviewSummary가_있다() throws Exception {
 		given(placeQueryService.getPlace(7)).willReturn(new com.pawmap.place.application.PlaceResult(7, "카페", "CAFE",
-				null, 37.5, 126.9, List.of("DOG"), false, List.of(), null, false));
+				null, 37.5, 126.9, List.of("DOG"), false, List.of(), null, false, "UNKNOWN", "UNKNOWN"));
 		given(reviewQueryService.summaries(java.util.Set.of(7L)))
 			.willReturn(java.util.Map.of(7L, com.pawmap.review.application.ReviewSummaryResult.empty()));
 
@@ -86,6 +86,29 @@ class PlaceControllerTest {
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.reviewSummary.reviewCount").value(0))
 			.andExpect(jsonPath("$.reviewSummary.pets.DOG").value(0));
+	}
+
+	@Test
+	void 응답에_크기_요금_값과_값을_정한_근거가_있다() throws Exception {
+		var sizeBasis = new com.pawmap.place.application.PetPolicyResult("KCISA", "ALL_AREAS", List.of("DOG"),
+				"5kg 이하", null, "없음", java.time.LocalDate.of(2024, 5, 1), true, false);
+		var feeBasis = new com.pawmap.place.application.PetPolicyResult("KTO", "PARTIAL", List.of("DOG"), "모두 가능",
+				"환경예치금 50,000원", "없음", java.time.LocalDate.of(2023, 5, 1), false, true);
+		given(placeQueryService.getPlace(7)).willReturn(new com.pawmap.place.application.PlaceResult(7, "숙소",
+				"ACCOMMODATION", null, 33.46, 126.31, List.of("DOG"), false, List.of(sizeBasis, feeBasis), null, false,
+				"UP_TO_SMALL", "CHARGED"));
+		given(reviewQueryService.summaries(java.util.Set.of(7L)))
+			.willReturn(java.util.Map.of(7L, com.pawmap.review.application.ReviewSummaryResult.empty()));
+
+		mockMvc.perform(get("/api/places/7"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.category").value("ACCOMMODATION"))
+			.andExpect(jsonPath("$.sizeAllowance").value("UP_TO_SMALL"))
+			.andExpect(jsonPath("$.extraFeeStatus").value("CHARGED"))
+			.andExpect(jsonPath("$.petPolicies[0].decidesSize").value(true))
+			.andExpect(jsonPath("$.petPolicies[0].decidesExtraFee").value(false))
+			.andExpect(jsonPath("$.petPolicies[1].decidesSize").value(false))
+			.andExpect(jsonPath("$.petPolicies[1].decidesExtraFee").value(true));
 	}
 
 }

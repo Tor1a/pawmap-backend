@@ -15,12 +15,13 @@ import com.pawmap.place.application.PetPolicyResult;
 record PetPolicyResponse(String source, String sourceName, String scope, List<String> allowedPets,
 		@JsonInclude(JsonInclude.Include.NON_NULL) String sizeLimit,
 		@JsonInclude(JsonInclude.Include.NON_NULL) String conditions,
-		@JsonInclude(JsonInclude.Include.NON_NULL) String extraFee, LocalDate verifiedOn) {
+		@JsonInclude(JsonInclude.Include.NON_NULL) String extraFee, LocalDate verifiedOn, boolean decidesSize,
+		boolean decidesExtraFee) {
 
 	static PetPolicyResponse from(PetPolicyResult result) {
 		return new PetPolicyResponse(result.source(), sourceName(result.source()), result.scope(),
 				result.allowedPets(), result.sizeLimit(), result.conditions(), result.extraFee(),
-				result.verifiedOn());
+				result.verifiedOn(), result.decidesSize(), result.decidesExtraFee());
 	}
 
 	/**
