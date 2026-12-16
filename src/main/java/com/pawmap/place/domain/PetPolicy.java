@@ -32,4 +32,18 @@ public record PetPolicy(PetDataSource source, SourceRecordId sourceRecordId, Set
 		allowedPets = Collections.unmodifiableSet(sorted);
 	}
 
+	/**
+	 * 이 근거가 밝힌 크기 허용 범위. 크기 원문과 조건 원문을 함께 본다({@link SizeAllowanceRule}).
+	 */
+	public SizeAllowance sizeAllowance() {
+		return SizeAllowanceRule.classify(sizeLimit, conditions);
+	}
+
+	/**
+	 * 이 근거가 밝힌 추가 요금 여부. 요금 원문과 조건·크기 원문을 함께 본다({@link ExtraFeeRule}).
+	 */
+	public ExtraFeeStatus extraFeeStatus() {
+		return ExtraFeeRule.classify(extraFee, conditions, sizeLimit);
+	}
+
 }
