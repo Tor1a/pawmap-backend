@@ -15,6 +15,11 @@ public final class LocationCandidates {
 	private LocationCandidates() {
 	}
 
+	/** 가게·병원·대형마트·상가·이벤트 등 뺄 업종으로 구분된 후보를 뺀다. 순서는 유지하고, 다 빠지면 빈 목록이다. */
+	public static List<LocationCandidate> excludeStores(List<LocationCandidate> candidates) {
+		return candidates.stream().filter(c -> !c.placeKind().excludedFromCandidates()).toList();
+	}
+
 	/**
 	 * 동네 후보를 앞에, 장소 후보를 뒤에 두고, 이름과 소수 4자리 좌표가 같은 후보는 먼저 나온 것만 남긴 뒤 limit개로 자른다.
 	 */

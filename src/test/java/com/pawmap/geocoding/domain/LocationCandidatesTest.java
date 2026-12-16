@@ -77,4 +77,31 @@ class LocationCandidatesTest {
 		assertThat(LocationCandidates.merge(List.of(), List.of(), 10)).isEmpty();
 	}
 
+
+	@Test
+	void 장소_후보에서_가게와_이벤트만_빼고_순서를_유지한다() {
+		var station = LocationCandidate.place("다라역", "a", new Coordinates(37.5, 127.0), PlaceKind.STATION);
+		var cafe = LocationCandidate.place("가나카페", "b", new Coordinates(37.6, 127.0), PlaceKind.STORE);
+		var festival = LocationCandidate.place("빛축제", "c", new Coordinates(37.7, 127.0), PlaceKind.EVENT);
+		var hotel = LocationCandidate.place("마바호텔", "d", new Coordinates(37.8, 127.0), PlaceKind.LODGING);
+		var unknown = place("모름", 37.9, 127.0);
+
+		assertThat(LocationCandidates.excludeStores(List.of(station, cafe, festival, hotel, unknown)))
+			.containsExactly(station, hotel, unknown);
+	}
+
+	@Test
+	void 전부_가게면_빈_목록이다() {
+		var cafe = LocationCandidate.place("가나카페", "b", new Coordinates(37.6, 127.0), PlaceKind.STORE);
+
+		assertThat(LocationCandidates.excludeStores(List.of(cafe))).isEmpty();
+		assertThat(LocationCandidates.excludeStores(List.of())).isEmpty();
+	}
+
+	@Test
+	void 동네_후보는_거르지_않는다() {
+		var r = region("서울", 37.1, 127.1);
+
+		assertThat(LocationCandidates.excludeStores(List.of(r))).containsExactly(r);
+	}
 }
