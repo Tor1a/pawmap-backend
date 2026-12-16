@@ -417,4 +417,46 @@ public class Place {
 		return evidences.stream().map(PetPolicyEvidence::toPolicy).sorted(LATEST_FIRST).toList();
 	}
 
+	/**
+	 * 장소가 받아 주는 개 크기. 근거가 여럿이면 가장 좁은 값이고 확인 안 됨 근거는 비교에서 뺀다. 모든 근거가 확인 안 됨이거나
+	 * 근거가 없으면 {@link SizeAllowance#UNKNOWN}.
+	 */
+	public SizeAllowance sizeAllowance() {
+		return petPolicies().stream()
+			.map(PetPolicy::sizeAllowance)
+			.reduce(SizeAllowance.UNKNOWN, SizeAllowance::narrowerOf);
+	}
+
+	/**
+	 * 장소의 추가 요금 여부. 근거가 여럿이면 하나라도 있음이면 있음, 확인 안 됨을 뺀 나머지가 모두 없음이면 없음.
+	 */
+	public ExtraFeeStatus extraFeeStatus() {
+		return petPolicies().stream()
+			.map(PetPolicy::extraFeeStatus)
+			.reduce(ExtraFeeStatus.UNKNOWN, ExtraFeeStatus::combine);
+	}
+
+	/**
+	 * {@link #sizeAllowance()} 를 정한 근거. 같은 값을 낸 근거 중 {@link #petPolicies()} 순서로 첫 근거이며, 값이
+	 * {@link SizeAllowance#UNKNOWN} 이면 비어 있다.
+	 */
+	public Optional<PetPolicy> sizeAllowanceBasis() {
+		SizeAllowance value = sizeAllowance();
+		if (value == SizeAllowance.UNKNOWN) {
+			return Optional.empty();
+		}
+		return petPolicies().stream().filter(p -> p.sizeAllowance() == value).findFirst();
+	}
+
+	/**
+	 * {@link #extraFeeStatus()} 를 정한 근거. 규칙은 {@link #sizeAllowanceBasis()} 와 같다.
+	 */
+	public Optional<PetPolicy> extraFeeStatusBasis() {
+		ExtraFeeStatus value = extraFeeStatus();
+		if (value == ExtraFeeStatus.UNKNOWN) {
+			return Optional.empty();
+		}
+		return petPolicies().stream().filter(p -> p.extraFeeStatus() == value).findFirst();
+	}
+
 }
