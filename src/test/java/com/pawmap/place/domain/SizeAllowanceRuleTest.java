@@ -51,7 +51,7 @@ class SizeAllowanceRuleTest {
 			18kg 미만                         | UP_TO_MEDIUM
 			17kg 이하 가능                    | UP_TO_MEDIUM
 			25kg 미만                         | UP_TO_MEDIUM
-			6~18kg                            | UP_TO_MEDIUM
+			6~18kg                            | UP_TO_SMALL
 			6kg 이하                          | UP_TO_SMALL
 			6kg 미만                          | UP_TO_SMALL
 			4kg 미만                          | UP_TO_SMALL
@@ -66,12 +66,12 @@ class SizeAllowanceRuleTest {
 			'10kg, 체고 40cm 이하'            | UP_TO_SMALL
 			12kg 이하 소형                    | UP_TO_SMALL
 			'소형, 고양이'                    | UP_TO_SMALL
-			30kg 미만                         | LARGE_OK
-			35kg 미만                         | LARGE_OK
-			45kg 이하                         | LARGE_OK
-			25~30kg                           | LARGE_OK
-			13~25kg                           | LARGE_OK
-			중형/대형                         | LARGE_OK
+			30kg 미만                         | CONDITIONAL
+			35kg 미만                         | CONDITIONAL
+			45kg 이하                         | CONDITIONAL
+			25~30kg                           | CONDITIONAL
+			13~25kg                           | CONDITIONAL
+			중형/대형                         | CONDITIONAL
 			소형/대형                         | CONDITIONAL
 			15kg 이상                         | CONDITIONAL
 			'주말, 공휴일 15kg 이하'          | CONDITIONAL
@@ -83,8 +83,8 @@ class SizeAllowanceRuleTest {
 	}
 
 	@ParameterizedTest(name = "[{index}] {0}kg {1} → {2}")
-	@CsvSource({ "10, 이하, UP_TO_SMALL", "11, 이하, UP_TO_MEDIUM", "24, 이하, UP_TO_MEDIUM", "25, 이하, LARGE_OK",
-			"10, 미만, UP_TO_SMALL", "11, 미만, UP_TO_MEDIUM", "25, 미만, UP_TO_MEDIUM", "26, 미만, LARGE_OK" })
+	@CsvSource({ "10, 이하, UP_TO_SMALL", "11, 이하, UP_TO_MEDIUM", "24, 이하, UP_TO_MEDIUM", "25, 이하, CONDITIONAL",
+			"10, 미만, UP_TO_SMALL", "11, 미만, UP_TO_MEDIUM", "25, 미만, UP_TO_MEDIUM", "26, 미만, CONDITIONAL" })
 	void 체중_경계값(int kg, String suffix, SizeAllowance expected) {
 		assertThat(classify(kg + "kg " + suffix, null)).isEqualTo(expected);
 	}
@@ -129,7 +129,7 @@ class SizeAllowanceRuleTest {
 	@Test
 	void conditions_검사는_모두_가능에만_건다() {
 		assertThat(classify("10kg 미만", "대형견 입장 불가")).isEqualTo(UP_TO_SMALL);
-		assertThat(classify("중형/대형", "대형견 입마개 필수")).isEqualTo(LARGE_OK);
+		assertThat(classify("대형견", "대형견 입마개 필수")).isEqualTo(LARGE_OK);
 	}
 
 	// KTO 규칙 보정(대표 결정 2026-12-15, 규칙 v2 1-1절): 대형견을 빼거나 막는 문장이 있으면 대형 가능·조건 있음을 중형까지로
@@ -146,10 +146,10 @@ class SizeAllowanceRuleTest {
 			'주말, 공휴일 15kg 이하'                                            | 대형견 입장 불가                             | UP_TO_MEDIUM
 			'15kg 미만 중소형견만 입장 가능(맹견 및 대형견 입장 불가)'          | NULL                                         | UP_TO_MEDIUM
 			'대형견 제외 15kg 미만의 중, 소형견 입장 가능케이지나 반려견 유모차 이용' | NULL                                 | UP_TO_MEDIUM
-			중형/대형                                                           | 대형견 제한 없음                             | LARGE_OK
-			중형/대형                                                           | 초대형견 입장 불가                           | LARGE_OK
-			중형/대형                                                           | '대형견 입마개 필수, 주방 출입 불가'         | LARGE_OK
-			중형/대형                                                           | 중·소형견 불가                               | LARGE_OK
+			대형견                                                              | 대형견 제한 없음                             | LARGE_OK
+			대형견                                                              | 초대형견 입장 불가                           | LARGE_OK
+			대형견                                                              | '대형견 입마개 필수, 주방 출입 불가'         | LARGE_OK
+			대형견                                                              | 중·소형견 불가                               | LARGE_OK
 			'소형견~중형견(15kg 이하) 가능, 대형견(15kg 이상)은 사전 문의 필수* 맹견, 털이 많이 빠지는견은 불가' | NULL | CONDITIONAL
 			""")
 	void 대형견을_빼거나_막는_문장이_있으면_중형까지로_낮춘다(String sizeLimit, String conditions, SizeAllowance expected) {
@@ -233,6 +233,51 @@ class SizeAllowanceRuleTest {
 			""")
 	void 표현할_수_없는_큰_kg_수는_확인_안_됨이다(String sizeLimit) {
 		assertThat(classify(sizeLimit, null)).isEqualTo(UNKNOWN);
+	}
+
+	// 팀장 결정 2026-12-17(R1~R4, 60_data-lead_s1_decision.md 5-4절): kg 숫자로는 대형 가능이 나오지 않는다. 하한 있는 범위는 상한만으로
+	@ParameterizedTest(name = "[{index}] {0} → {1}")
+	@CsvSource(delimiter = '|', textBlock = """
+			25Kg 이하 동반 가능                          | CONDITIONAL
+			100kg 이하                                   | CONDITIONAL
+			30㎏ 미만                                    | CONDITIONAL
+			25~30 kg                                     | CONDITIONAL
+			10~30kg                                      | CONDITIONAL
+			20kg~30kg                                    | CONDITIONAL
+			20-30kg                                      | CONDITIONAL
+			6-18kg                                       | UP_TO_SMALL
+			13~25kg 미만                                 | UP_TO_SMALL
+			6~24kg                                       | UP_TO_SMALL
+			10~25kg 미만                                 | UP_TO_SMALL
+			3~5kg                                        | UP_TO_SMALL
+			5~10kg                                       | UP_TO_SMALL
+			10~15kg 소형                                 | UP_TO_SMALL
+			10~30kg 중소형견                             | UP_TO_MEDIUM
+			10~30kg 소형견만                             | UP_TO_SMALL
+			20kg~30kg 소형                               | UP_TO_SMALL
+			'5kg 이하 (10~30kg 사전 문의)'               | UP_TO_SMALL
+			소형/중형/대형                               | LARGE_OK
+			30kg 이하 소형                               | UP_TO_SMALL
+			30kg 미만 중소형견                           | UP_TO_MEDIUM
+			주말 30kg 이하                               | CONDITIONAL
+			30kg 이상                                    | CONDITIONAL
+			9999999999~99999999999kg                     | UNKNOWN
+			9999999999~20kg                              | UNKNOWN
+			20kg~9999999999kg                            | UNKNOWN
+			30~20kg                                      | UP_TO_MEDIUM
+			6～18kg                                      | UP_TO_SMALL
+			6∼18kg                                       | UP_TO_SMALL
+			6–18kg                                       | UP_TO_SMALL
+			17kg 이하 또는 6개월 미만 대형견 동반 가능   | UP_TO_MEDIUM
+			""")
+	void kg_숫자로는_대형_가능이_나오지_않는다(String sizeLimit, SizeAllowance expected) {
+		assertThat(classify(sizeLimit, null)).isEqualTo(expected);
+	}
+
+	// 같은 결정 5-4절: 조건 있음으로 바뀐 kg 원문에도 대형견 제외 보정은 그대로 건다
+	@Test
+	void kg_조건_있음에도_대형견_제외_보정을_건다() {
+		assertThat(classify("45kg 이하", "대형견 입장 불가")).isEqualTo(UP_TO_MEDIUM);
 	}
 
 }
